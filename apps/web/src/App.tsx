@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Activity,
   Antenna,
@@ -974,6 +975,19 @@ function EditSourceModal({
     [protocol, setProtocol] = useState(source.protocol),
     [enabled, setEnabled] = useState(source.enabled);
 
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) close();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [busy, close]);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -998,113 +1012,135 @@ function EditSourceModal({
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-sm">
-      <form onSubmit={submit} className="card max-h-[90vh] w-full max-w-xl overflow-y-auto p-6 text-left">
-        <div className="flex items-start justify-between gap-4">
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/85 p-0 backdrop-blur-md sm:p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="edit-source-title"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !busy) close();
+      }}
+    >
+      <form
+        onSubmit={submit}
+        className="flex h-full w-full max-w-2xl flex-col overflow-hidden border border-line bg-panel text-left shadow-2xl sm:h-auto sm:max-h-[calc(100dvh-3rem)] sm:rounded-2xl"
+      >
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4 sm:px-7 sm:py-5">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[.18em] text-brand">Input management</p>
-            <h2 className="mt-1 text-xl font-bold">Edit {source.name}</h2>
+            <h2 id="edit-source-title" className="mt-1 text-xl font-bold">Edit {source.name}</h2>
+            <p className="mt-1 text-sm text-slate-500">Update only the settings you need, then save.</p>
           </div>
-          <button type="button" className="btn h-9 w-9 p-0" onClick={close} aria-label="Close">
+          <button type="button" className="btn h-10 w-10 shrink-0 p-0" onClick={close} aria-label="Close">
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {connectedChannels > 0 && (
-          <p className="mt-4 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
-            This source is connected to {connectedChannels} channel{connectedChannels === 1 ? "" : "s"}. Restart running channels after saving URL or protocol changes.
-          </p>
-        )}
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-7">
+          {connectedChannels > 0 && (
+            <p className="mb-5 rounded-xl border border-warning/30 bg-warning/10 p-3 text-sm leading-6 text-warning">
+              This source is connected to {connectedChannels} channel{connectedChannels === 1 ? "" : "s"}. Restart running channels after saving URL or protocol changes.
+            </p>
+          )}
 
-        <label className="label mt-6">Source name</label>
-        <input name="name" className="input" defaultValue={source.name} minLength={2} required />
+          <div className="rounded-xl border border-line bg-black/5 p-4 dark:bg-white/[.025] sm:p-5">
+            <h3 className="mb-4 text-sm font-semibold">Source details</h3>
+            <label className="label">Source name</label>
+            <input name="name" className="input" defaultValue={source.name} minLength={2} required autoFocus />
 
-        <label className="label mt-4">Protocol</label>
-        <select className="input" value={protocol} onChange={(event) => setProtocol(event.target.value)}>
-          <option>UDP</option>
-          <option>RTP</option>
-          <option>SRT</option>
-          <option>RTSP</option>
-          <option>RTMP</option>
-          <option>HTTP</option>
-          <option>HTTPS</option>
-          <option>HLS</option>
-          <option value="YOUTUBE">YouTube Live (authorized)</option>
-        </select>
+            <label className="label mt-4">Protocol</label>
+            <select className="input" value={protocol} onChange={(event) => setProtocol(event.target.value)}>
+              <option>UDP</option>
+              <option>RTP</option>
+              <option>SRT</option>
+              <option>RTSP</option>
+              <option>RTMP</option>
+              <option>HTTP</option>
+              <option>HTTPS</option>
+              <option>HLS</option>
+              <option value="YOUTUBE">YouTube Live (authorized)</option>
+            </select>
 
-        <label className="label mt-4">Authorized source URL</label>
-        <input
-          name="url"
-          className="input font-mono text-sm"
-          defaultValue={source.url}
-          placeholder={protocol === "YOUTUBE" ? "https://www.youtube.com/@channel/live" : "https://example.com/live/index.m3u8"}
-          required
-        />
-        {protocol === "YOUTUBE" && (
-          <p className="mt-2 text-xs leading-5 text-slate-500">
-            The broadcast must be live when the channel starts. Use only content you own or are authorized to retransmit.
-          </p>
-        )}
-
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className="label">Connection timeout (seconds)</label>
+            <label className="label mt-4">Authorized source URL</label>
             <input
-              name="connectionTimeoutSeconds"
-              className="input"
-              type="number"
-              min="1"
-              max="120"
-              defaultValue={Math.round((source.connectionTimeoutMs || 10000) / 1000)}
+              name="url"
+              className="input font-mono text-sm"
+              defaultValue={source.url}
+              placeholder={protocol === "YOUTUBE" ? "https://www.youtube.com/@channel/live" : "https://example.com/live/index.m3u8"}
               required
             />
+            {protocol === "YOUTUBE" && (
+              <p className="mt-2 text-xs leading-5 text-slate-500">
+                The broadcast must be live when the channel starts. Use only content you own or are authorized to retransmit.
+              </p>
+            )}
           </div>
-          <div>
-            <label className="label">Retry interval (seconds)</label>
+
+          <details className="mt-4 rounded-xl border border-line bg-black/5 p-4 dark:bg-white/[.025] sm:p-5">
+            <summary className="cursor-pointer select-none text-sm font-semibold">Advanced settings</summary>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="label">Connection timeout (seconds)</label>
+                <input
+                  name="connectionTimeoutSeconds"
+                  className="input"
+                  type="number"
+                  min="1"
+                  max="120"
+                  defaultValue={Math.round((source.connectionTimeoutMs || 10000) / 1000)}
+                  required
+                />
+              </div>
+              <div>
+                <label className="label">Retry interval (seconds)</label>
+                <input
+                  name="retryIntervalSeconds"
+                  className="input"
+                  type="number"
+                  min="1"
+                  max="300"
+                  defaultValue={Math.round((source.retryIntervalMs || 5000) / 1000)}
+                  required
+                />
+              </div>
+            </div>
+
+            <label className="label mt-4">Network interface (optional)</label>
             <input
-              name="retryIntervalSeconds"
+              name="networkInterface"
               className="input"
-              type="number"
-              min="1"
-              max="300"
-              defaultValue={Math.round((source.retryIntervalMs || 5000) / 1000)}
-              required
+              defaultValue={source.networkInterface || ""}
+              placeholder="eth0"
             />
-          </div>
+          </details>
+
+          <label className="mt-4 flex items-center justify-between rounded-xl border border-line bg-black/5 p-4 dark:bg-white/[.025] sm:p-5">
+            <span>
+              <strong className="block text-sm">Source enabled</strong>
+              <span className="mt-1 block text-xs text-slate-500">Disabled sources cannot be selected by the worker.</span>
+            </span>
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(event) => setEnabled(event.target.checked)}
+              className="h-5 w-5 accent-emerald-400"
+            />
+          </label>
+
+          {error && <p className="mt-4 rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm text-danger">{error}</p>}
         </div>
 
-        <label className="label mt-4">Network interface (optional)</label>
-        <input
-          name="networkInterface"
-          className="input"
-          defaultValue={source.networkInterface || ""}
-          placeholder="eth0"
-        />
-
-        <label className="mt-5 flex items-center justify-between rounded-xl border border-line p-4">
-          <span>
-            <strong className="block text-sm">Source enabled</strong>
-            <span className="mt-1 block text-xs text-slate-500">Disabled sources cannot be selected by the worker.</span>
-          </span>
-          <input
-            type="checkbox"
-            checked={enabled}
-            onChange={(event) => setEnabled(event.target.checked)}
-            className="h-5 w-5 accent-emerald-400"
-          />
-        </label>
-
-        {error && <p className="mt-4 rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm text-danger">{error}</p>}
-        <div className="mt-6 flex justify-end gap-3">
-          <button type="button" className="btn" onClick={close}>Cancel</button>
-          <button className="btn-primary" disabled={busy}>
+        <div className="flex shrink-0 items-center justify-end gap-3 border-t border-line bg-panel px-5 py-4 sm:px-7">
+          <button type="button" className="btn" onClick={close} disabled={busy}>Cancel</button>
+          <button className="btn-primary min-w-36 justify-center" disabled={busy}>
             {busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Pencil className="h-4 w-4" />}
-            Save source
+            {busy ? "Saving..." : "Save changes"}
           </button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
