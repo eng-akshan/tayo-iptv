@@ -162,7 +162,7 @@ services:
       ]
     networks: [backend]
     restart: unless-stopped
-networks: { backend: { internal: true } }
+networks: { backend: { name: tayo-iptv-runtime, driver: bridge } }
 volumes:
   {
     postgres_data: {},
