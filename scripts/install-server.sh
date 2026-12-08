@@ -129,6 +129,10 @@ fi
 "${COMPOSE[@]}" build --pull
 "${COMPOSE[@]}" up -d
 "${COMPOSE[@]}" run --rm seed
+# A retry can replace the API while an existing Nginx container still caches
+# the API's old Docker address. The web proxy is stateless, so recreate it once
+# the stack has settled to refresh DNS and apply its host port binding.
+"${COMPOSE[@]}" up -d --force-recreate --no-deps web
 
 for _ in $(seq 1 60); do
   if curl -fsS http://127.0.0.1:8080/api/v1/health/ready >/dev/null 2>&1; then
