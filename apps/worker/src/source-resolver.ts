@@ -3,12 +3,36 @@ import { spawn } from "child_process";
 
 const RESOLVED_HOSTS = ["googlevideo.com", "youtube.com"];
 
+export function buildYouTubeResolverArgs(rawUrl: string) {
+  const args = [
+    "--ignore-config",
+    "--no-playlist",
+    "--no-warnings",
+    "--no-progress",
+    "--socket-timeout",
+    "15",
+    "--retries",
+    "3",
+    "--fragment-retries",
+    "3",
+    "--extractor-retries",
+    "3",
+    "--format",
+    "best[protocol^=m3u8]/best[ext=mp4]/best",
+    "--get-url",
+  ];
+  const cookiesFile = process.env.YOUTUBE_COOKIES_FILE?.trim();
+  if (cookiesFile) args.push("--cookies", cookiesFile);
+  args.push(rawUrl);
+  return args;
+}
+
 export function parseResolvedYouTubeUrl(output: string) {
   const candidate = output
     .split(/\r?\n/)
     .map((line) => line.trim())
     .find((line) => /^https:\/\//i.test(line));
-  if (!candidate) throw new Error("YouTube did not return a playable live HLS URL");
+  if (!candidate) throw new Error("YouTube did not return a playable media URL");
   const parsed = new URL(candidate);
   const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
   if (
@@ -20,26 +44,11 @@ export function parseResolvedYouTubeUrl(output: string) {
   return parsed.toString();
 }
 
-function resolveYouTubeLive(rawUrl: string) {
+function resolveYouTubeSource(rawUrl: string) {
   return new Promise<string>((resolve, reject) => {
     const child = spawn(
       "yt-dlp",
-      [
-        "--ignore-config",
-        "--no-playlist",
-        "--no-warnings",
-        "--no-progress",
-        "--socket-timeout",
-        "15",
-        "--extractor-retries",
-        "3",
-        "--match-filters",
-        "is_live",
-        "--format",
-        "best[protocol^=m3u8]",
-        "--get-url",
-        rawUrl,
-      ],
+      buildYouTubeResolverArgs(rawUrl),
       {
         shell: false,
         stdio: ["ignore", "pipe", "pipe"],
@@ -75,12 +84,12 @@ function resolveYouTubeLive(rawUrl: string) {
         ? finish()
         : finish(
             new Error(
-              `Unable to resolve YouTube Live source${stderr.trim() ? `: ${stderr.trim().slice(-500)}` : ""}`,
+              `Unable to resolve YouTube source${stderr.trim() ? `: ${stderr.trim().slice(-500)}` : ""}`,
             ),
           ),
     );
     const timer = setTimeout(
-      () => finish(new Error("YouTube Live resolution timed out")),
+      () => finish(new Error("YouTube source resolution timed out")),
       35_000,
     );
   });
@@ -88,5 +97,5 @@ function resolveYouTubeLive(rawUrl: string) {
 
 export async function resolveInputSource(source: InputSource) {
   if (source.protocol !== SourceProtocol.YOUTUBE) return source;
-  return { ...source, url: await resolveYouTubeLive(source.url) };
+  return { ...source, url: await resolveYouTubeSource(source.url) };
 }

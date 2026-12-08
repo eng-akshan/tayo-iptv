@@ -1059,7 +1059,7 @@ function EditSourceModal({
               <option>HTTP</option>
               <option>HTTPS</option>
               <option>HLS</option>
-              <option value="YOUTUBE">YouTube Live (authorized)</option>
+              <option value="YOUTUBE">YouTube (live or video)</option>
             </select>
 
             <label className="label mt-4">Authorized source URL</label>
@@ -1072,7 +1072,7 @@ function EditSourceModal({
             />
             {protocol === "YOUTUBE" && (
               <p className="mt-2 text-xs leading-5 text-slate-500">
-                The broadcast must be live when the channel starts. Use only content you own or are authorized to retransmit.
+                Supports public live streams and individual videos. Use only content you own or are authorized to retransmit.
               </p>
             )}
           </div>
@@ -2408,7 +2408,7 @@ function CreateModal({
               <option>HTTP</option>
               <option>HTTPS</option>
               <option>HLS</option>
-              <option value="YOUTUBE">YouTube Live (authorized)</option>
+              <option value="YOUTUBE">YouTube (live or video)</option>
             </select>
             <label className="label mt-4">Authorized source URL</label>
             <input
@@ -2423,7 +2423,7 @@ function CreateModal({
             />
             {sourceProtocol === "YOUTUBE" && (
               <p className="mt-2 text-xs leading-5 text-slate-500">
-                Live broadcasts only. Use channels you own or have permission to retransmit; playlists are not accepted.
+                Public live streams and individual videos are supported. Use content you own or have permission to retransmit; playlists are not accepted.
               </p>
             )}
           </>
