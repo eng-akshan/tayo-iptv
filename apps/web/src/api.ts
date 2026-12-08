@@ -5,6 +5,10 @@ export interface Source {
   name: string;
   url: string;
   protocol: string;
+  networkInterface?: string;
+  connectionTimeoutMs: number;
+  retryIntervalMs: number;
+  enabled: boolean;
 }
 export interface Profile {
   id: string;
@@ -148,6 +152,11 @@ export const api = {
     }),
   createSource: (data: any) =>
     request<Source>("/sources", { method: "POST", body: JSON.stringify(data) }),
+  updateSource: (id: string, data: any) =>
+    request<Source>(`/sources/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
   createChannel: (data: any) =>
     request<Channel>("/channels", {
       method: "POST",

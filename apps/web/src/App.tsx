@@ -705,6 +705,7 @@ function Dashboard() {
             sources={sources}
             channels={channels}
             open={() => setModal("source")}
+            changed={() => void load()}
           />
           <section id="monitor" className="mt-6 scroll-mt-24 grid gap-6 xl:grid-cols-[1.2fr_.8fr]">
             <div className="card p-5">
@@ -866,11 +867,14 @@ function SourcePanel({
   sources,
   channels,
   open,
+  changed,
 }: {
   sources: Source[];
   channels: Channel[];
   open: () => void;
+  changed: () => void;
 }) {
+  const [editing, setEditing] = useState<Source | null>(null);
   return (
     <section id="sources" className="card mt-6 scroll-mt-24 overflow-hidden">
       <div className="flex flex-col gap-4 border-b border-line p-5 sm:flex-row sm:items-center sm:justify-between">
@@ -908,9 +912,26 @@ function SourcePanel({
                   </span>
                 </div>
               </div>
-              <span className="text-sm text-slate-500">
-                {channelCount} connected channel{channelCount === 1 ? "" : "s"}
-              </span>
+              <div className="flex items-center gap-3">
+                <div className="text-right">
+                  <span className="block text-sm text-slate-500">
+                    {channelCount} connected channel{channelCount === 1 ? "" : "s"}
+                  </span>
+                  <span className={`text-xs ${source.enabled ? "text-brand" : "text-slate-500"}`}>
+                    {source.enabled ? "Enabled" : "Disabled"}
+                  </span>
+                </div>
+                {canOperate() && (
+                  <button
+                    className="btn h-9 w-9 p-0"
+                    aria-label={`Edit ${source.name}`}
+                    title="Edit source"
+                    onClick={() => setEditing(source)}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
           );
         })}
@@ -920,9 +941,173 @@ function SourcePanel({
           </p>
         )}
       </div>
+      {editing && (
+        <EditSourceModal
+          source={editing}
+          connectedChannels={channels.filter((channel) =>
+            channel.sources.some((item) => item.sourceId === editing.id),
+          ).length}
+          close={() => setEditing(null)}
+          done={() => {
+            setEditing(null);
+            changed();
+          }}
+        />
+      )}
     </section>
   );
 }
+
+function EditSourceModal({
+  source,
+  connectedChannels,
+  close,
+  done,
+}: {
+  source: Source;
+  connectedChannels: number;
+  close: () => void;
+  done: () => void;
+}) {
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [protocol, setProtocol] = useState(source.protocol),
+    [enabled, setEnabled] = useState(source.enabled);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    const data = new FormData(event.currentTarget);
+    try {
+      await api.updateSource(source.id, {
+        name: data.get("name"),
+        protocol,
+        url: data.get("url"),
+        networkInterface:
+          String(data.get("networkInterface") || "").trim() || undefined,
+        connectionTimeoutMs: Number(data.get("connectionTimeoutSeconds")) * 1000,
+        retryIntervalMs: Number(data.get("retryIntervalSeconds")) * 1000,
+        enabled,
+      });
+      done();
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-sm">
+      <form onSubmit={submit} className="card max-h-[90vh] w-full max-w-xl overflow-y-auto p-6 text-left">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[.18em] text-brand">Input management</p>
+            <h2 className="mt-1 text-xl font-bold">Edit {source.name}</h2>
+          </div>
+          <button type="button" className="btn h-9 w-9 p-0" onClick={close} aria-label="Close">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {connectedChannels > 0 && (
+          <p className="mt-4 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
+            This source is connected to {connectedChannels} channel{connectedChannels === 1 ? "" : "s"}. Restart running channels after saving URL or protocol changes.
+          </p>
+        )}
+
+        <label className="label mt-6">Source name</label>
+        <input name="name" className="input" defaultValue={source.name} minLength={2} required />
+
+        <label className="label mt-4">Protocol</label>
+        <select className="input" value={protocol} onChange={(event) => setProtocol(event.target.value)}>
+          <option>UDP</option>
+          <option>RTP</option>
+          <option>SRT</option>
+          <option>RTSP</option>
+          <option>RTMP</option>
+          <option>HTTP</option>
+          <option>HTTPS</option>
+          <option>HLS</option>
+          <option value="YOUTUBE">YouTube Live (authorized)</option>
+        </select>
+
+        <label className="label mt-4">Authorized source URL</label>
+        <input
+          name="url"
+          className="input font-mono text-sm"
+          defaultValue={source.url}
+          placeholder={protocol === "YOUTUBE" ? "https://www.youtube.com/@channel/live" : "https://example.com/live/index.m3u8"}
+          required
+        />
+        {protocol === "YOUTUBE" && (
+          <p className="mt-2 text-xs leading-5 text-slate-500">
+            The broadcast must be live when the channel starts. Use only content you own or are authorized to retransmit.
+          </p>
+        )}
+
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="label">Connection timeout (seconds)</label>
+            <input
+              name="connectionTimeoutSeconds"
+              className="input"
+              type="number"
+              min="1"
+              max="120"
+              defaultValue={Math.round((source.connectionTimeoutMs || 10000) / 1000)}
+              required
+            />
+          </div>
+          <div>
+            <label className="label">Retry interval (seconds)</label>
+            <input
+              name="retryIntervalSeconds"
+              className="input"
+              type="number"
+              min="1"
+              max="300"
+              defaultValue={Math.round((source.retryIntervalMs || 5000) / 1000)}
+              required
+            />
+          </div>
+        </div>
+
+        <label className="label mt-4">Network interface (optional)</label>
+        <input
+          name="networkInterface"
+          className="input"
+          defaultValue={source.networkInterface || ""}
+          placeholder="eth0"
+        />
+
+        <label className="mt-5 flex items-center justify-between rounded-xl border border-line p-4">
+          <span>
+            <strong className="block text-sm">Source enabled</strong>
+            <span className="mt-1 block text-xs text-slate-500">Disabled sources cannot be selected by the worker.</span>
+          </span>
+          <input
+            type="checkbox"
+            checked={enabled}
+            onChange={(event) => setEnabled(event.target.checked)}
+            className="h-5 w-5 accent-emerald-400"
+          />
+        </label>
+
+        {error && <p className="mt-4 rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm text-danger">{error}</p>}
+        <div className="mt-6 flex justify-end gap-3">
+          <button type="button" className="btn" onClick={close}>Cancel</button>
+          <button className="btn-primary" disabled={busy}>
+            {busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Pencil className="h-4 w-4" />}
+            Save source
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 function SubscriberPanel({
   customers,
   packages,

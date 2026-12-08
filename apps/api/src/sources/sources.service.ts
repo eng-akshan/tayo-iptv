@@ -41,9 +41,10 @@ export class SourcesService {
     const current = await this.prisma.inputSource.findUnique({ where: { id } });
     if (!current) throw new NotFoundException();
     const protocol = dto.protocol || current.protocol;
-    const url = dto.url
-      ? await validateSourceUrl(dto.url, protocol)
-      : undefined;
+    const url =
+      dto.url !== undefined || dto.protocol !== undefined
+        ? await validateSourceUrl(dto.url || current.url, protocol)
+        : undefined;
     return this.prisma.inputSource.update({
       where: { id },
       data: { ...dto, url },
