@@ -76,8 +76,29 @@ apt-get install -y ca-certificates curl openssl tar
 
 mkdir -p "$INSTALL_ROOT/releases" "$INSTALL_ROOT/shared"
 TEMP_DIR="$(mktemp -d)"
-trap 'rm -rf -- "$TEMP_DIR"' EXIT
+RELEASE_DIR=""
+cleanup() {
+  local status=$?
+  trap - EXIT
+  if [[ $status -ne 0 && -n "$RELEASE_DIR" && -f "$RELEASE_DIR/.env" && ! -f "$INSTALL_ROOT/shared/.env" ]]; then
+    cp "$RELEASE_DIR/.env" "$INSTALL_ROOT/shared/.env"
+    chmod 600 "$INSTALL_ROOT/shared/.env"
+    echo "Preserved failed-install configuration in $INSTALL_ROOT/shared/.env"
+  fi
+  rm -rf -- "$TEMP_DIR"
+  exit "$status"
+}
+trap cleanup EXIT
 ARCHIVE="$TEMP_DIR/tayo.tar.gz"
+
+if [[ ! -f "$INSTALL_ROOT/shared/.env" ]]; then
+  PRIOR_ENV="$(find "$INSTALL_ROOT/releases" -mindepth 2 -maxdepth 2 -type f -name .env -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -n1 | cut -d' ' -f2-)"
+  if [[ -n "$PRIOR_ENV" && -f "$PRIOR_ENV" ]]; then
+    cp "$PRIOR_ENV" "$INSTALL_ROOT/shared/.env"
+    chmod 600 "$INSTALL_ROOT/shared/.env"
+    echo "Recovered configuration from the previous incomplete release."
+  fi
+fi
 
 echo "Downloading TAYO from $ARCHIVE_URL"
 curl --fail --location --proto '=https' --tlsv1.2 \

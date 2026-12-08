@@ -136,7 +136,12 @@ for _ in $(seq 1 60); do
   fi
   sleep 2
 done
-curl -fsS http://127.0.0.1:8080/api/v1/health/ready >/dev/null
+if ! curl -fsS http://127.0.0.1:8080/api/v1/health/ready >/dev/null; then
+  echo "TAYO did not become ready. Container status and diagnostic logs follow:" >&2
+  "${COMPOSE[@]}" ps --all || true
+  "${COMPOSE[@]}" logs --tail=150 api worker web || true
+  exit 1
+fi
 
 cat > /etc/nginx/sites-available/tayo <<NGINX
 server {
