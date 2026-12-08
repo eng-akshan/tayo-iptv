@@ -59,7 +59,9 @@ random_hex() { openssl rand -hex "${1:-32}"; }
 replace_env() {
   local key="$1" value="$2"
   if grep -q "^${key}=" .env; then
-    sed -i "s|^${key}=.*|${key}=${value}|" .env
+    # Online releases link .env to /opt/tayo/shared/.env. Preserve that link
+    # so operator changes remain effective across releases and retries.
+    sed --follow-symlinks -i "s|^${key}=.*|${key}=${value}|" .env
   else
     printf '%s=%s\n' "$key" "$value" >> .env
   fi

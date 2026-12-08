@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { SourceProtocol } from "@prisma/client";
 import { validateSourceUrl } from "./source-security";
 describe("source URL policy", () => {
-  afterEach(() => delete process.env.SOURCE_ALLOW_PUBLIC_HTTP);
+  afterEach(() => {
+    delete process.env.SOURCE_ALLOW_PUBLIC_HTTP;
+    delete process.env.SOURCE_ALLOWED_CIDRS;
+  });
   it("accepts configured multicast", async () =>
     expect(
       await validateSourceUrl("udp://239.10.10.10:5000", SourceProtocol.UDP),
@@ -19,4 +22,13 @@ describe("source URL policy", () => {
     await expect(
       validateSourceUrl("rtsp://user:pass@10.0.0.4/live", SourceProtocol.RTSP),
     ).rejects.toThrow());
+  it("accepts an explicitly allowlisted public source", async () => {
+    process.env.SOURCE_ALLOWED_CIDRS = "102.38.49.32/32";
+    await expect(
+      validateSourceUrl(
+        "http://102.38.49.32/hls/AZISLAMIC_.m3u8",
+        SourceProtocol.HLS,
+      ),
+    ).resolves.toBe("http://102.38.49.32/hls/AZISLAMIC_.m3u8");
+  });
 });

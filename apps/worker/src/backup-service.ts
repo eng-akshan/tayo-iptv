@@ -82,6 +82,13 @@ export class BackupService {
         message: `Database backup verified (${reason}): ${path}`,
         dedupeKey: `backup:success:${record.id}`,
       });
+      await this.notifier.safeSend({
+        type: "BACKUP_RECOVERED",
+        severity: "INFO",
+        message: "Database backups are healthy again",
+        dedupeKey: "backup:failure",
+        recovery: true,
+      });
       return { ...record, status: "VERIFIED", path, checksum: digest };
     } catch (error) {
       await rm(path, { force: true });
