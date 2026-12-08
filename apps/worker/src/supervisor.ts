@@ -14,6 +14,7 @@ import { Notifier } from "./notifier";
 import { backupCandidates, failoverDue } from "./failover-policy";
 import { TransportAnalyzer } from "./transport-analyzer";
 import { ContentAnalyzer } from "./content-analyzer";
+import { resolveInputSource } from "./source-resolver";
 
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -141,8 +142,25 @@ export class StreamSupervisor {
         status: SessionStatus.STARTING,
       },
     });
+    let resolvedSource: InputSource;
+    try {
+      resolvedSource = await resolveInputSource(selected.source);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      await this.prisma.streamSession.update({
+        where: { id: session.id },
+        data: { status: SessionStatus.FAILED, endedAt: new Date(), error: message },
+      });
+      await this.event(
+        channelId,
+        ChannelStatus.ERROR,
+        message,
+        "SOURCE_RESOLUTION_FAILURE",
+      );
+      throw error;
+    }
     const mediaMtxBase = process.env.MEDIAMTX_RTSP_BASE?.replace(/\/$/, "");
-    const args = buildFfmpegArgs(selected.source, channel.profile, outputDir, {
+    const args = buildFfmpegArgs(resolvedSource, channel.profile, outputDir, {
       protocol: channel.outputProtocol,
       url: channel.outputUrl,
       mediaMtxUrl:
@@ -541,7 +559,13 @@ export class StreamSupervisor {
       this.transitions.delete(channelId);
     }
   }
-  private probe(source: InputSource) {
+  private async probe(source: InputSource) {
+    let resolvedSource: InputSource;
+    try {
+      resolvedSource = await resolveInputSource(source);
+    } catch {
+      return false;
+    }
     return new Promise<boolean>((resolve) => {
       const seconds = Number(process.env.FAILOVER_PROBE_SECONDS || 5);
       const args = [
@@ -553,7 +577,7 @@ export class StreamSupervisor {
         "stream=index",
         "-of",
         "csv=p=0",
-        source.url,
+        resolvedSource.url,
       ];
       const child = spawn("ffprobe", args, {
         shell: false,

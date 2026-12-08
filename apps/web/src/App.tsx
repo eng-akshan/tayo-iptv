@@ -1799,7 +1799,8 @@ function CreateModal({
   done: () => void;
 }) {
   const [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [sourceProtocol, setSourceProtocol] = useState("UDP");
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setBusy(true);
@@ -1861,7 +1862,12 @@ function CreateModal({
         {kind === "source" ? (
           <>
             <label className="label mt-4">Protocol</label>
-            <select name="protocol" className="input">
+            <select
+              name="protocol"
+              className="input"
+              value={sourceProtocol}
+              onChange={(event) => setSourceProtocol(event.target.value)}
+            >
               <option>UDP</option>
               <option>RTP</option>
               <option>SRT</option>
@@ -1870,14 +1876,24 @@ function CreateModal({
               <option>HTTP</option>
               <option>HTTPS</option>
               <option>HLS</option>
+              <option value="YOUTUBE">YouTube Live (authorized)</option>
             </select>
             <label className="label mt-4">Authorized source URL</label>
             <input
               name="url"
               className="input"
-              placeholder="udp://239.10.10.10:5000"
+              placeholder={
+                sourceProtocol === "YOUTUBE"
+                  ? "https://www.youtube.com/watch?v=..."
+                  : "udp://239.10.10.10:5000"
+              }
               required
             />
+            {sourceProtocol === "YOUTUBE" && (
+              <p className="mt-2 text-xs leading-5 text-slate-500">
+                Live broadcasts only. Use channels you own or have permission to retransmit; playlists are not accepted.
+              </p>
+            )}
           </>
         ) : (
           <>

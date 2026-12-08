@@ -12,8 +12,18 @@ const SCHEMES: Record<SourceProtocol, string[]> = {
   HTTP: ["http:"],
   HTTPS: ["https:"],
   HLS: ["http:", "https:"],
+  YOUTUBE: ["https:"],
   MPEG_TS: ["udp:", "http:", "https:"],
 };
+
+function isYouTubeHost(hostname: string) {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  return (
+    host === "youtu.be" ||
+    host === "youtube.com" ||
+    host.endsWith(".youtube.com")
+  );
+}
 
 function ipv4Number(ip: string) {
   return ip.split(".").reduce((n, part) => (n << 8) + Number(part), 0) >>> 0;
@@ -42,6 +52,10 @@ export async function validateSourceUrl(raw: string, protocol: SourceProtocol) {
     throw new BadRequestException("Inline source credentials are not accepted");
   if (!parsed.hostname)
     throw new BadRequestException("Source host is required");
+  const trustedYouTube =
+    protocol === SourceProtocol.YOUTUBE && isYouTubeHost(parsed.hostname);
+  if (protocol === SourceProtocol.YOUTUBE && !trustedYouTube)
+    throw new BadRequestException("YouTube sources must use a youtube.com or youtu.be URL");
   const allowPublic =
     process.env.SOURCE_ALLOW_PUBLIC_HTTP === "true" &&
     ["http:", "https:"].includes(parsed.protocol);
@@ -72,7 +86,9 @@ export async function validateSourceUrl(raw: string, protocol: SourceProtocol) {
     addresses.some(
       (ip) =>
         alwaysBlocked.some((cidr) => inCidr(ip, cidr)) ||
-        (!allowPublic && !cidrs.some((cidr) => inCidr(ip, cidr))),
+        (!allowPublic &&
+          !trustedYouTube &&
+          !cidrs.some((cidr) => inCidr(ip, cidr))),
     )
   )
     throw new BadRequestException(

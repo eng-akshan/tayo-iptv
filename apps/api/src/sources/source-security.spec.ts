@@ -1,6 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SourceProtocol } from "@prisma/client";
 import { validateSourceUrl } from "./source-security";
+
+vi.mock("dns/promises", () => ({
+  resolve4: vi.fn(async () => ["142.250.191.142"]),
+}));
 describe("source URL policy", () => {
   afterEach(() => {
     delete process.env.SOURCE_ALLOW_PUBLIC_HTTP;
@@ -31,4 +35,18 @@ describe("source URL policy", () => {
       ),
     ).resolves.toBe("http://102.38.49.32/hls/AZISLAMIC_.m3u8");
   });
+  it("accepts an explicit YouTube Live source without opening public HTTP", async () =>
+    expect(
+      await validateSourceUrl(
+        "https://youtu.be/QEPyPz8SJRE",
+        SourceProtocol.YOUTUBE,
+      ),
+    ).toBe("https://youtu.be/QEPyPz8SJRE"));
+  it("rejects non-YouTube hosts for the YouTube protocol", async () =>
+    await expect(
+      validateSourceUrl(
+        "https://example.com/watch?v=QEPyPz8SJRE",
+        SourceProtocol.YOUTUBE,
+      ),
+    ).rejects.toThrow("youtube.com or youtu.be"));
 });

@@ -22,6 +22,7 @@ enum SourceProtocol {
   HTTP
   HTTPS
   HLS
+  YOUTUBE
   MPEG_TS
 }
 
