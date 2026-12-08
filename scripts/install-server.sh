@@ -127,7 +127,9 @@ fi
 
 "${COMPOSE[@]}" config --quiet
 "${COMPOSE[@]}" build --pull
-"${COMPOSE[@]}" up -d
+# Recreate services so retries also migrate containers away from an obsolete
+# Docker network. Named data volumes are retained by this operation.
+"${COMPOSE[@]}" up -d --force-recreate
 "${COMPOSE[@]}" run --rm seed
 # A retry can replace the API while an existing Nginx container still caches
 # the API's old Docker address. The web proxy is stateless, so recreate it once
