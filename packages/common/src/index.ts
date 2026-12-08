@@ -2,7 +2,7 @@ export const STREAM_QUEUE = "stream-control";
 export const BACKUP_QUEUE = "backup-control";
 export const MEDIA_QUEUE = "media-control";
 export const streamQueueFor = (workerId?: string) =>
-  workerId ? `${STREAM_QUEUE}:${workerId}` : STREAM_QUEUE;
+  workerId ? `${STREAM_QUEUE}-${encodeURIComponent(workerId)}` : STREAM_QUEUE;
 
 export type StreamAction = "start" | "stop" | "restart" | "probe";
 
