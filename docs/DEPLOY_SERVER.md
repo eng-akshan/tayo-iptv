@@ -84,6 +84,8 @@ Generate a different random value for every password or signing key. At minimum 
 - `PUBLIC_BASE_URL=https://<domain>`
 - `SOURCE_ALLOWED_CIDRS`
 
+The installer automatically selects `WORKER_CPU_LIMIT` and `WORKER_MEMORY_LIMIT` below the detected VPS capacity. They can be tuned later in `/opt/tayo/shared/.env` after representative load testing.
+
 For the first deployment, set `TSDUCK_ENABLED=false` unless `TSDUCK_DEB_URL` points to a package compatible with the worker's Debian base and CPU architecture. Enable it only after `tsanalyze --version` succeeds inside the worker.
 
 Validate interpolation without printing the rendered configuration into shared logs:

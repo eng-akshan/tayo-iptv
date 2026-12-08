@@ -81,6 +81,26 @@ if [[ ! -f .env ]]; then
   replace_env MFA_ENCRYPTION_KEY "$(random_hex 32)"
   replace_env GRAFANA_ADMIN_PASSWORD "$(random_hex 16)"
   replace_env ADMIN_PASSWORD "$ADMIN_PASSWORD_VALUE"
+  HOST_CPUS="$(nproc)"
+  if (( HOST_CPUS >= 8 )); then
+    replace_env WORKER_CPU_LIMIT "6.0"
+  elif (( HOST_CPUS >= 4 )); then
+    replace_env WORKER_CPU_LIMIT "3.0"
+  elif (( HOST_CPUS >= 2 )); then
+    replace_env WORKER_CPU_LIMIT "1.5"
+  else
+    replace_env WORKER_CPU_LIMIT "0.75"
+  fi
+  HOST_MEMORY_GB="$(( $(awk '/MemTotal/ {print $2}' /proc/meminfo) / 1024 / 1024 ))"
+  if (( HOST_MEMORY_GB >= 32 )); then
+    replace_env WORKER_MEMORY_LIMIT "16G"
+  elif (( HOST_MEMORY_GB >= 16 )); then
+    replace_env WORKER_MEMORY_LIMIT "8G"
+  elif (( HOST_MEMORY_GB >= 8 )); then
+    replace_env WORKER_MEMORY_LIMIT "4G"
+  else
+    replace_env WORKER_MEMORY_LIMIT "2G"
+  fi
 else
   FRESH_INSTALL="false"
   ADMIN_PASSWORD_VALUE="$(sed -n 's/^ADMIN_PASSWORD=//p' .env | head -n1)"
