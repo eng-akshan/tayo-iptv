@@ -51,6 +51,29 @@ const tone: Record<Status, string> = {
   STARTING: "bg-sky-500/10 text-sky-400 border-sky-500/20",
   STOPPING: "bg-violet-500/10 text-violet-400 border-violet-500/20",
 };
+
+type DashboardSection =
+  | "overview"
+  | "channels"
+  | "sources"
+  | "monitor"
+  | "subscribers"
+  | "media"
+  | "settings";
+
+const sectionLabels: Record<DashboardSection, string> = {
+  overview: "Overview",
+  channels: "Live channels",
+  sources: "Input sources",
+  monitor: "Signal monitor",
+  subscribers: "Subscribers",
+  media: "Media library",
+  settings: "Settings",
+};
+
+function isDashboardSection(value: string): value is DashboardSection {
+  return value in sectionLabels;
+}
 function StatusPill({ status }: { status: Status }) {
   return (
     <span
@@ -200,7 +223,9 @@ function Dashboard() {
     [subscriptions, setSubscriptions] = useState<Subscription[]>([]),
     [vod, setVod] = useState<any[]>([]),
     [recordings, setRecordings] = useState<any[]>([]),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [activeSection, setActiveSection] = useState<DashboardSection>("overview"),
+    [mobileNavOpen, setMobileNavOpen] = useState(false);
   const load = useCallback(async () => {
     try {
       const [c, s, so, p, cu, pk, su, vo, re] = await Promise.all([
@@ -296,20 +321,49 @@ function Dashboard() {
     setDark(next);
     document.documentElement.classList.toggle("dark", next);
   }
+  const navigateTo = useCallback((section: DashboardSection) => {
+    setActiveSection(section);
+    setMobileNavOpen(false);
+    window.history.replaceState(null, "", `#${section}`);
+    document
+      .getElementById(section)
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, []);
+  useEffect(() => {
+    const section = window.location.hash.slice(1);
+    if (!isDashboardSection(section)) return;
+    setActiveSection(section);
+    window.setTimeout(
+      () =>
+        document
+          .getElementById(section)
+          ?.scrollIntoView({ behavior: "auto", block: "start" }),
+      0,
+    );
+  }, []);
   return (
     <div className="min-h-screen bg-slate-50 text-slate-950 dark:bg-ink dark:text-slate-100">
-      <aside className="fixed inset-y-0 hidden w-64 border-r border-slate-200 bg-white p-5 dark:border-line dark:bg-panel lg:block">
+      {mobileNavOpen && (
+        <button
+          className="fixed inset-0 z-30 bg-black/60 lg:hidden"
+          aria-label="Close navigation"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+      <aside
+        className={`fixed inset-y-0 z-40 w-64 border-r border-slate-200 bg-white p-5 transition-transform dark:border-line dark:bg-panel lg:translate-x-0 ${mobileNavOpen ? "translate-x-0" : "-translate-x-full"}`}
+      >
         <Brand />
         <nav className="mt-10 space-y-1">
-          <Nav icon={LayoutDashboard} label="Overview" active />
-          <Nav icon={Antenna} label="Live channels" />
-          <Nav icon={Server} label="Input sources" />
-          <Nav icon={Activity} label="Signal monitor" />
-          <Nav icon={Users} label="Subscribers" />
-          <Nav icon={Film} label="Media library" muted />
+          <Nav icon={LayoutDashboard} label="Overview" section="overview" active={activeSection === "overview"} onNavigate={navigateTo} />
+          <Nav icon={Antenna} label="Live channels" section="channels" active={activeSection === "channels"} onNavigate={navigateTo} />
+          <Nav icon={Server} label="Input sources" section="sources" active={activeSection === "sources"} onNavigate={navigateTo} />
+          <Nav icon={Activity} label="Signal monitor" section="monitor" active={activeSection === "monitor"} onNavigate={navigateTo} />
+          <Nav icon={Users} label="Subscribers" section="subscribers" active={activeSection === "subscribers"} onNavigate={navigateTo} />
+          <Nav icon={Film} label="Media library" section="media" active={activeSection === "media"} onNavigate={navigateTo} />
         </nav>
         <div className="absolute bottom-5 left-5 right-5">
-          <Nav icon={Settings} label="Settings" />
+          <Nav icon={Settings} label="Settings" section="settings" active={activeSection === "settings"} onNavigate={navigateTo} />
           <button
             onClick={() => {
               sessionStorage.clear();
@@ -325,10 +379,16 @@ function Dashboard() {
       <main className="lg:pl-64">
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-200 bg-white/90 px-5 backdrop-blur dark:border-line dark:bg-ink/90 lg:px-8">
           <div className="flex items-center gap-3">
-            <Menu className="h-5 w-5 lg:hidden" />
+            <button
+              className="btn h-9 w-9 p-0 lg:hidden"
+              aria-label="Open navigation"
+              onClick={() => setMobileNavOpen(true)}
+            >
+              <Menu className="h-5 w-5" />
+            </button>
             <span className="text-sm text-slate-500">Operations</span>
             <ChevronRight className="h-4 w-4 text-slate-600" />
-            <strong className="text-sm">Overview</strong>
+            <strong className="text-sm">{sectionLabels[activeSection]}</strong>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -342,13 +402,17 @@ function Dashboard() {
                 <Moon className="h-4 w-4" />
               )}
             </button>
-            <button className="btn h-10 w-10 p-0" aria-label="Account">
+            <button
+              className="btn h-10 w-10 p-0"
+              aria-label="Account settings"
+              onClick={() => navigateTo("settings")}
+            >
               <CircleUserRound className="h-5 w-5" />
             </button>
           </div>
         </header>
         <div className="p-5 lg:p-8">
-          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+          <div id="overview" className="scroll-mt-24 flex flex-col justify-between gap-4 md:flex-row md:items-end">
             <div>
               <p className="text-sm font-semibold text-brand">
                 LIVE OPERATIONS · PHASE 2
@@ -414,7 +478,7 @@ function Dashboard() {
               color="text-danger"
             />
           </section>
-          <section className="card mt-6 overflow-hidden">
+          <section id="channels" className="card mt-6 scroll-mt-24 overflow-hidden">
             <div className="flex flex-col justify-between gap-4 border-b border-slate-200 p-5 dark:border-line sm:flex-row sm:items-center">
               <div>
                 <h2 className="font-semibold">Live channels</h2>
@@ -586,7 +650,12 @@ function Dashboard() {
               </table>
             </div>
           </section>
-          <section className="mt-6 grid gap-6 xl:grid-cols-[1.2fr_.8fr]">
+          <SourcePanel
+            sources={sources}
+            channels={channels}
+            open={() => setModal("source")}
+          />
+          <section id="monitor" className="mt-6 scroll-mt-24 grid gap-6 xl:grid-cols-[1.2fr_.8fr]">
             <div className="card p-5">
               <h2 className="font-semibold">Streaming servers</h2>
               <p className="mt-1 text-sm text-slate-500">
@@ -641,6 +710,11 @@ function Dashboard() {
             open={setSubscriberModal}
           />
           <MediaPanel vod={vod} recordings={recordings} open={setMediaModal} />
+          <SettingsPanel
+            dark={dark}
+            toggleTheme={toggleTheme}
+            runBackup={runBackup}
+          />
         </div>
       </main>
       {selected && (
@@ -693,23 +767,87 @@ function Dashboard() {
 function Nav({
   icon: Icon,
   label,
+  section,
   active,
-  muted,
+  onNavigate,
 }: {
   icon: any;
   label: string;
+  section: DashboardSection;
   active?: boolean;
-  muted?: boolean;
+  onNavigate: (section: DashboardSection) => void;
 }) {
   return (
     <button
-      disabled={muted}
-      className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${active ? "bg-brand/10 text-brand" : "text-slate-400 hover:bg-white/5 hover:text-white"} ${muted ? "cursor-not-allowed opacity-40" : ""}`}
+      onClick={() => onNavigate(section)}
+      aria-current={active ? "page" : undefined}
+      className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${active ? "bg-brand/10 text-brand" : "text-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-white/5 dark:hover:text-white"}`}
     >
       <Icon className="h-4 w-4" />
       {label}
-      {muted && <span className="ml-auto text-[10px] uppercase">soon</span>}
     </button>
+  );
+}
+
+function SourcePanel({
+  sources,
+  channels,
+  open,
+}: {
+  sources: Source[];
+  channels: Channel[];
+  open: () => void;
+}) {
+  return (
+    <section id="sources" className="card mt-6 scroll-mt-24 overflow-hidden">
+      <div className="flex flex-col gap-4 border-b border-line p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="font-semibold">Input sources</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Authorized contribution feeds connected to live channels
+          </p>
+        </div>
+        {canOperate() && (
+          <button className="btn-primary" onClick={open}>
+            <Plus className="h-4 w-4" />
+            Add source
+          </button>
+        )}
+      </div>
+      <div className="divide-y divide-line">
+        {sources.map((source) => {
+          const channelCount = channels.filter((channel) =>
+            channel.sources.some((item) => item.sourceId === source.id),
+          ).length;
+          return (
+            <div
+              key={source.id}
+              className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="flex items-center gap-3">
+                <span className="grid h-10 w-10 place-items-center rounded-lg bg-brand/10 text-brand">
+                  <Server className="h-4 w-4" />
+                </span>
+                <div>
+                  <strong className="block text-sm">{source.name}</strong>
+                  <span className="text-xs uppercase tracking-wider text-slate-500">
+                    {source.protocol}
+                  </span>
+                </div>
+              </div>
+              <span className="text-sm text-slate-500">
+                {channelCount} connected channel{channelCount === 1 ? "" : "s"}
+              </span>
+            </div>
+          );
+        })}
+        {!sources.length && (
+          <p className="p-10 text-center text-sm text-slate-500">
+            No input sources configured yet.
+          </p>
+        )}
+      </div>
+    </section>
   );
 }
 function SubscriberPanel({
@@ -738,7 +876,7 @@ function SubscriberPanel({
     }
   }
   return (
-    <section className="card mt-6 overflow-hidden">
+    <section id="subscribers" className="card mt-6 scroll-mt-24 overflow-hidden">
       <div className="flex flex-col gap-4 border-b border-line p-5 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[.18em] text-brand">
@@ -1062,7 +1200,7 @@ function MediaPanel({
   open: (kind: "vod" | "recording") => void;
 }) {
   return (
-    <section className="card mt-6 p-5">
+    <section id="media" className="card mt-6 scroll-mt-24 p-5">
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[.18em] text-brand">
@@ -1155,6 +1293,61 @@ function MediaPanel({
     </section>
   );
 }
+
+function SettingsPanel({
+  dark,
+  toggleTheme,
+  runBackup,
+}: {
+  dark: boolean;
+  toggleTheme: () => void;
+  runBackup: () => void;
+}) {
+  return (
+    <section id="settings" className="card mt-6 scroll-mt-24 p-5">
+      <div>
+        <h2 className="font-semibold">Settings</h2>
+        <p className="mt-1 text-sm text-slate-500">
+          Console preferences and administrative shortcuts
+        </p>
+      </div>
+      <div className="mt-5 grid gap-4 md:grid-cols-3">
+        <div className="rounded-xl border border-line p-4">
+          <Sun className="h-5 w-5 text-brand" />
+          <strong className="mt-3 block text-sm">Appearance</strong>
+          <p className="mt-1 text-xs leading-5 text-slate-500">
+            Current theme: {dark ? "Dark" : "Light"}
+          </p>
+          <button className="btn mt-4" onClick={toggleTheme}>
+            {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            Use {dark ? "light" : "dark"} mode
+          </button>
+        </div>
+        <div className="rounded-xl border border-line p-4">
+          <Database className="h-5 w-5 text-brand" />
+          <strong className="mt-3 block text-sm">Data protection</strong>
+          <p className="mt-1 text-xs leading-5 text-slate-500">
+            Queue an immediate verified PostgreSQL backup.
+          </p>
+          {canAdmin() && (
+            <button className="btn mt-4" onClick={runBackup}>
+              <Database className="h-4 w-4" />
+              Backup now
+            </button>
+          )}
+        </div>
+        <div className="rounded-xl border border-line p-4">
+          <CircleUserRound className="h-5 w-5 text-brand" />
+          <strong className="mt-3 block text-sm">Account security</strong>
+          <p className="mt-1 text-xs leading-5 text-slate-500">
+            Change the temporary password and enable TOTP MFA from the account security workflow.
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function MediaModal({
   kind,
   channels,
