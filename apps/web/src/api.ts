@@ -22,6 +22,9 @@ export interface Channel {
   lastPacketAt?: string;
   activeSourceId?: string;
   failoverEnabled: boolean;
+  autoReturnPrimary?: boolean;
+  freezeDetection?: boolean;
+  silenceDetection?: boolean;
   outputProtocol: "HLS" | "UDP" | "SRT";
   outputUrl?: string;
   profile: Profile;
@@ -150,6 +153,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify(data),
     }),
+  updateChannel: (id: string, data: any) =>
+    request<Channel>(`/channels/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+  deleteChannel: (id: string) =>
+    request<Channel>(`/channels/${id}`, { method: "DELETE" }),
   createCustomer: (data: any) =>
     request<Customer>("/customers", {
       method: "POST",

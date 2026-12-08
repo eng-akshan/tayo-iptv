@@ -11,7 +11,7 @@ import { validateChannelOutput } from "./output-policy";
 export interface ChannelInput {
   name: string;
   number: number;
-  logoUrl?: string;
+  logoUrl?: string | null;
   epgId?: string;
   categoryId?: string;
   profileId: string;
@@ -167,7 +167,16 @@ export class ChannelsService {
       ),
     };
   }
-  remove(id: string) {
+  async remove(id: string) {
+    const channel = await this.prisma.channel.findUnique({
+      where: { id },
+      select: { desiredState: true, status: true },
+    });
+    if (!channel) throw new NotFoundException();
+    if (channel.desiredState !== DesiredState.STOPPED || channel.status !== ChannelStatus.OFFLINE)
+      throw new BadRequestException(
+        "Stop the channel and wait for offline status before deleting it",
+      );
     return this.prisma.channel.delete({ where: { id } });
   }
 }

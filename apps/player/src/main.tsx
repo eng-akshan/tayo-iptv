@@ -10,6 +10,7 @@ type Item = {
   title?: string;
   number?: number;
   posterUrl?: string;
+  logoUrl?: string;
   status?: string;
   channel?: { name: string; number: number };
   playbackUrl: string;
@@ -192,8 +193,8 @@ function App() {
               onClick={() => setPlaying(item.playbackUrl)}
             >
               <div className="art">
-                {item.posterUrl ? (
-                  <img src={item.posterUrl} alt="" />
+                {item.posterUrl || item.logoUrl ? (
+                  <img src={item.posterUrl || item.logoUrl} alt="" />
                 ) : (
                   <>
                     <Radio />

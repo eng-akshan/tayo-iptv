@@ -16,6 +16,7 @@ import {
   Menu,
   Moon,
   Network,
+  Pencil,
   Plus,
   Play,
   Link2,
@@ -27,6 +28,7 @@ import {
   Square,
   Sun,
   TriangleAlert,
+  Trash2,
   Users,
   X,
   Zap,
@@ -86,6 +88,26 @@ function StatusPill({ status }: { status: Status }) {
     >
       <i className="h-1.5 w-1.5 rounded-full bg-current" />
       {status.toLowerCase()}
+    </span>
+  );
+}
+function ChannelLogo({ channel }: { channel: Channel }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [channel.logoUrl]);
+  return (
+    <span className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-xl border border-slate-200 bg-slate-100 font-bold text-slate-500 shadow-sm dark:border-line dark:bg-white/5">
+      {channel.logoUrl && !failed ? (
+        <img
+          src={channel.logoUrl}
+          alt=""
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+          className="h-full w-full object-contain p-1"
+        />
+      ) : (
+        channel.number
+      )}
     </span>
   );
 }
@@ -215,6 +237,8 @@ function Dashboard() {
     [search, setSearch] = useState(""),
     [selectedIds, setSelectedIds] = useState<Set<string>>(new Set()),
     [selected, setSelected] = useState<Channel | null>(null),
+    [editingChannel, setEditingChannel] = useState<Channel | null>(null),
+    [deletingChannel, setDeletingChannel] = useState<Channel | null>(null),
     [dark, setDark] = useState(true),
     [modal, setModal] = useState<"channel" | "source" | null>(null),
     [subscriberModal, setSubscriberModal] = useState<
@@ -580,9 +604,7 @@ function Dashboard() {
                           onClick={() => setSelected(c)}
                           className="flex items-center gap-3 text-left"
                         >
-                          <span className="grid h-10 w-10 place-items-center rounded-lg bg-slate-100 font-bold text-slate-500 dark:bg-white/5">
-                            {c.number}
-                          </span>
+                          <ChannelLogo channel={c} />
                           <span>
                             <strong className="block">{c.name}</strong>
                             <span className="text-xs text-slate-500">
@@ -618,6 +640,8 @@ function Dashboard() {
                         <div className="flex justify-end gap-2">
                           <button
                             className="btn h-9 min-h-9 px-3"
+                            aria-label={c.status === "ONLINE" ? `Restart ${c.name}` : `Start ${c.name}`}
+                            title={c.status === "ONLINE" ? "Restart channel" : "Start channel"}
                             onClick={() =>
                               action(
                                 c.id,
@@ -633,10 +657,32 @@ function Dashboard() {
                           </button>
                           <button
                             className="btn h-9 min-h-9 px-3"
+                            aria-label={`Stop ${c.name}`}
+                            title="Stop channel"
                             onClick={() => action(c.id, "stop")}
                           >
                             <Square className="h-3.5 w-3.5" />
                           </button>
+                          {canOperate() && (
+                            <button
+                              className="btn h-9 min-h-9 px-3"
+                              aria-label={`Edit ${c.name}`}
+                              title="Edit channel"
+                              onClick={() => setEditingChannel(c)}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          {canAdmin() && (
+                            <button
+                              className="btn h-9 min-h-9 px-3 text-danger hover:border-danger/40 hover:text-danger"
+                              aria-label={`Delete ${c.name}`}
+                              title="Delete channel"
+                              onClick={() => setDeletingChannel(c)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -762,6 +808,28 @@ function Dashboard() {
           close={() => setMediaModal(null)}
           done={() => {
             setMediaModal(null);
+            void load();
+          }}
+        />
+      )}
+      {editingChannel && (
+        <EditChannelModal
+          channel={editingChannel}
+          sources={sources}
+          profiles={profiles}
+          close={() => setEditingChannel(null)}
+          done={() => {
+            setEditingChannel(null);
+            void load();
+          }}
+        />
+      )}
+      {deletingChannel && (
+        <DeleteChannelModal
+          channel={deletingChannel}
+          close={() => setDeletingChannel(null)}
+          done={() => {
+            setDeletingChannel(null);
             void load();
           }}
         />
@@ -1785,6 +1853,248 @@ function Preview({
     </div>
   );
 }
+function EditChannelModal({
+  channel,
+  sources,
+  profiles,
+  close,
+  done,
+}: {
+  channel: Channel;
+  sources: Source[];
+  profiles: Profile[];
+  close: () => void;
+  done: () => void;
+}) {
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [logoUrl, setLogoUrl] = useState(channel.logoUrl || ""),
+    [logoFailed, setLogoFailed] = useState(false),
+    [outputProtocol, setOutputProtocol] = useState(channel.outputProtocol);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    const data = new FormData(event.currentTarget);
+    const sourceIds = Array.from(
+      new Set(
+        [data.get("sourceId"), data.get("backupSourceId")].filter(
+          (value): value is string =>
+            typeof value === "string" && value.length > 0,
+        ),
+      ),
+    );
+    try {
+      const destination = String(data.get("outputUrl") || "").trim();
+      await api.updateChannel(channel.id, {
+        name: data.get("name"),
+        number: Number(data.get("number")),
+        logoUrl: logoUrl.trim() || null,
+        profileId: data.get("profileId"),
+        sourceIds,
+        outputProtocol,
+        ...(destination ? { outputUrl: destination } : {}),
+      });
+      done();
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-sm">
+      <form onSubmit={submit} className="card max-h-[90vh] w-full max-w-2xl overflow-y-auto p-6">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[.18em] text-brand">Channel management</p>
+            <h2 className="mt-1 text-xl font-bold">Edit {channel.name}</h2>
+          </div>
+          <button type="button" className="btn h-9 w-9 p-0" onClick={close} aria-label="Close">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {channel.status !== "OFFLINE" && (
+          <p className="mt-4 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
+            Saved stream changes take effect after the channel is restarted.
+          </p>
+        )}
+
+        <div className="mt-6 grid gap-4 sm:grid-cols-[1fr_140px]">
+          <div>
+            <label className="label">Channel name</label>
+            <input name="name" className="input" defaultValue={channel.name} minLength={2} required />
+          </div>
+          <div>
+            <label className="label">Number</label>
+            <input name="number" className="input" type="number" min="1" defaultValue={channel.number} required />
+          </div>
+        </div>
+
+        <label className="label mt-4">Logo URL</label>
+        <div className="flex items-center gap-3">
+          <div className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl border border-line bg-white/5 text-sm font-bold text-slate-500">
+            {logoUrl && !logoFailed ? (
+              <img
+                src={logoUrl}
+                alt="Logo preview"
+                referrerPolicy="no-referrer"
+                onError={() => setLogoFailed(true)}
+                className="h-full w-full object-contain p-1"
+              />
+            ) : (
+              channel.number
+            )}
+          </div>
+          <input
+            name="logoUrl"
+            className="input"
+            type="url"
+            value={logoUrl}
+            placeholder="https://example.com/channel-logo.png"
+            onChange={(event) => {
+              setLogoUrl(event.target.value);
+              setLogoFailed(false);
+            }}
+          />
+        </div>
+        <p className="mt-2 text-xs text-slate-500">Use a square PNG, WebP, or SVG URL. Clear the field to remove the logo.</p>
+
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="label">Primary source</label>
+            <select name="sourceId" className="input" defaultValue={channel.sources[0]?.sourceId || ""} required>
+              <option value="">Choose a source</option>
+              {sources.map((source) => <option key={source.id} value={source.id}>{source.name} · {source.protocol}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="label">Backup source</label>
+            <select name="backupSourceId" className="input" defaultValue={channel.sources[1]?.sourceId || ""}>
+              <option value="">No backup</option>
+              {sources.map((source) => <option key={source.id} value={source.id}>{source.name} · {source.protocol}</option>)}
+            </select>
+          </div>
+        </div>
+
+        <label className="label mt-4">Stream profile</label>
+        <select name="profileId" className="input" defaultValue={channel.profile.id} required>
+          {profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
+        </select>
+
+        <label className="label mt-4">Distribution output</label>
+        <select
+          name="outputProtocol"
+          className="input"
+          value={outputProtocol}
+          onChange={(event) => setOutputProtocol(event.target.value as Channel["outputProtocol"])}
+        >
+          <option value="HLS">HLS only</option>
+          <option value="UDP">HLS + UDP MPEG-TS</option>
+          <option value="SRT">HLS + SRT MPEG-TS</option>
+        </select>
+        {outputProtocol !== "HLS" && (
+          <>
+            <label className="label mt-4">New UDP/SRT destination URL</label>
+            <input
+              name="outputUrl"
+              className="input"
+              placeholder={channel.outputUrl ? "Leave blank to keep the configured destination" : "udp://239.20.20.20:5000 or srt://host:9000"}
+            />
+          </>
+        )}
+
+        {error && <p className="mt-4 rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm text-danger">{error}</p>}
+        <div className="mt-6 flex justify-end gap-3">
+          <button type="button" className="btn" onClick={close}>Cancel</button>
+          <button className="btn-primary" disabled={busy}>
+            {busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Pencil className="h-4 w-4" />}
+            Save changes
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function DeleteChannelModal({
+  channel,
+  close,
+  done,
+}: {
+  channel: Channel;
+  close: () => void;
+  done: () => void;
+}) {
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const canDelete = channel.status === "OFFLINE";
+
+  async function stop() {
+    setBusy(true);
+    setError("");
+    try {
+      await api.action(channel.id, "stop");
+      done();
+    } catch (error) {
+      setError((error as Error).message);
+      setBusy(false);
+    }
+  }
+  async function remove() {
+    setBusy(true);
+    setError("");
+    try {
+      await api.deleteChannel(channel.id);
+      done();
+    } catch (error) {
+      setError((error as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-sm">
+      <div className="card w-full max-w-md p-6">
+        <div className="flex items-start gap-4">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-danger/10 text-danger">
+            <Trash2 className="h-5 w-5" />
+          </span>
+          <div>
+            <h2 className="text-xl font-bold">Delete {channel.name}?</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-500">
+              This removes the channel configuration and blocks future playback access. Input sources are kept.
+            </p>
+          </div>
+        </div>
+        {!canDelete && (
+          <p className="mt-4 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
+            The channel must be stopped and show offline before it can be deleted.
+          </p>
+        )}
+        {error && <p className="mt-4 text-sm text-danger">{error}</p>}
+        <div className="mt-6 flex justify-end gap-3">
+          <button className="btn" onClick={close} disabled={busy}>Cancel</button>
+          {canDelete ? (
+            <button className="btn border-danger/40 text-danger hover:bg-danger/10" onClick={remove} disabled={busy}>
+              {busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+              Delete channel
+            </button>
+          ) : (
+            <button className="btn-primary" onClick={stop} disabled={busy}>
+              <Square className="h-3.5 w-3.5" />
+              Stop channel first
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function CreateModal({
   kind,
   sources,
@@ -1825,6 +2135,7 @@ function CreateModal({
         await api.createChannel({
           name: d.get("name"),
           number: Number(d.get("number")),
+          logoUrl: String(d.get("logoUrl") || "").trim() || undefined,
           profileId: d.get("profileId"),
           sourceIds,
           outputProtocol: d.get("outputProtocol"),
@@ -1904,6 +2215,13 @@ function CreateModal({
               min="1"
               className="input"
               required
+            />
+            <label className="label mt-4">Logo URL (optional)</label>
+            <input
+              name="logoUrl"
+              type="url"
+              className="input"
+              placeholder="https://example.com/channel-logo.png"
             />
             <label className="label mt-4">Primary source</label>
             <select name="sourceId" className="input" required>

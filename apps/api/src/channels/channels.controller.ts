@@ -54,7 +54,7 @@ class ChannelDto extends FailoverDto {
 class UpdateChannelDto extends FailoverDto {
   @IsOptional() @IsString() @MinLength(2) name?: string;
   @IsOptional() @IsInt() @Min(1) @Max(99999) number?: number;
-  @IsOptional() @IsUrl({ require_tld: false }) logoUrl?: string;
+  @IsOptional() @IsUrl({ require_tld: false }) logoUrl?: string | null;
   @IsOptional() @IsString() epgId?: string;
   @IsOptional() @IsUUID() categoryId?: string;
   @IsOptional() @IsUUID() profileId?: string;
