@@ -31,13 +31,14 @@ describe("YouTube source resolution", () => {
   });
 
   it("can use an operator-provided YouTube cookie file", () => {
-    process.env.YOUTUBE_COOKIES_FILE = "/run/secrets/youtube-cookies.txt";
-    const args = buildYouTubeResolverArgs("https://youtube.com/watch?v=test");
+    const args = buildYouTubeResolverArgs(
+      "https://youtube.com/watch?v=test",
+      "/run/secrets/youtube-cookies.txt",
+    );
     expect(args.slice(-3)).toEqual([
       "--cookies",
       "/run/secrets/youtube-cookies.txt",
       "https://youtube.com/watch?v=test",
     ]);
-    delete process.env.YOUTUBE_COOKIES_FILE;
   });
 });

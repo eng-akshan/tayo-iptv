@@ -88,14 +88,14 @@ async function main() {
   );
   streamWorkers.forEach((streamWorker) =>
     streamWorker.on("failed", (job, error) =>
-      log.error({ jobId: job?.id, error }, "stream job failed"),
+      log.error({ jobId: job?.id, err: error }, "stream job failed"),
     ),
   );
   mediaWorker.on("failed", (job, error) =>
-    log.error({ jobId: job?.id, error }, "media job failed"),
+    log.error({ jobId: job?.id, err: error }, "media job failed"),
   );
   backupWorker.on("failed", (job, error) =>
-    log.error({ jobId: job?.id, error }, "backup job failed"),
+    log.error({ jobId: job?.id, err: error }, "backup job failed"),
   );
   const shutdown = async () => {
     log.info("shutting down");

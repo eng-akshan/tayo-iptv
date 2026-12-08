@@ -1,9 +1,40 @@
 import { InputSource, SourceProtocol } from "@prisma/client";
 import { spawn } from "child_process";
+import { statSync, writeFileSync } from "fs";
+import { join } from "path";
+import { tmpdir } from "os";
 
 const RESOLVED_HOSTS = ["googlevideo.com", "youtube.com"];
+let materializedCookiesFile: string | undefined;
 
-export function buildYouTubeResolverArgs(rawUrl: string) {
+function usableCookiesFile() {
+  const configuredFile = process.env.YOUTUBE_COOKIES_FILE?.trim();
+  if (configuredFile) {
+    try {
+      const stat = statSync(configuredFile);
+      if (stat.isFile() && stat.size > 0) return configuredFile;
+    } catch {
+      // Fall back to the Base64 configuration below.
+    }
+  }
+  const encoded = process.env.YOUTUBE_COOKIES_BASE64?.trim();
+  if (!encoded) return undefined;
+  if (materializedCookiesFile) return materializedCookiesFile;
+  const contents = Buffer.from(encoded, "base64");
+  if (!contents.length || contents.length > 1_048_576)
+    throw new Error("YOUTUBE_COOKIES_BASE64 is empty or larger than 1 MiB");
+  materializedCookiesFile = join(
+    tmpdir(),
+    `tayo-youtube-cookies-${process.pid}.txt`,
+  );
+  writeFileSync(materializedCookiesFile, contents, { mode: 0o600 });
+  return materializedCookiesFile;
+}
+
+export function buildYouTubeResolverArgs(
+  rawUrl: string,
+  cookiesFile = usableCookiesFile(),
+) {
   const args = [
     "--ignore-config",
     "--no-playlist",
@@ -21,7 +52,6 @@ export function buildYouTubeResolverArgs(rawUrl: string) {
     "best[protocol^=m3u8]/best[ext=mp4]/best",
     "--get-url",
   ];
-  const cookiesFile = process.env.YOUTUBE_COOKIES_FILE?.trim();
   if (cookiesFile) args.push("--cookies", cookiesFile);
   args.push(rawUrl);
   return args;
