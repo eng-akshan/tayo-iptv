@@ -4,8 +4,11 @@ import {
   Antenna,
   ChevronRight,
   CircleUserRound,
+  ClipboardCopy,
   Clock3,
   Database,
+  Download,
+  Eye,
   Film,
   HardDrive,
   LayoutDashboard,
@@ -15,6 +18,7 @@ import {
   Network,
   Plus,
   Play,
+  Link2,
   Radio,
   RefreshCw,
   Search,
@@ -36,6 +40,7 @@ import {
   ChannelPackage,
   Customer,
   getToken,
+  PlaybackAccess,
   Profile,
   Source,
   Status,
@@ -863,20 +868,10 @@ function SubscriberPanel({
   summary: any;
   open: (kind: "customer" | "package" | "subscription") => void;
 }) {
-  const [activation, setActivation] = useState("");
-  async function activate(customerId: string) {
-    try {
-      const result = await api.createActivation(customerId, {
-        name: "IPTV device",
-        type: "STB",
-      });
-      setActivation(`${result.activationCode} · expires in 15 minutes`);
-    } catch (error) {
-      setActivation((error as Error).message);
-    }
-  }
+  const [accessCustomer, setAccessCustomer] = useState<Customer | null>(null);
   return (
-    <section id="subscribers" className="card mt-6 scroll-mt-24 overflow-hidden">
+    <>
+      <section id="subscribers" className="card mt-6 scroll-mt-24 overflow-hidden">
       <div className="flex flex-col gap-4 border-b border-line p-5 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[.18em] text-brand">
@@ -928,11 +923,6 @@ function SubscriberPanel({
           icon={Radio}
         />
       </div>
-      {activation && (
-        <div className="mx-5 mt-5 rounded-xl border border-brand/30 bg-brand/10 p-3 text-sm text-brand">
-          <strong>Activation code:</strong> {activation}
-        </div>
-      )}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[700px] text-left text-sm">
           <thead className="bg-ink/40 text-xs uppercase tracking-wider text-slate-500">
@@ -970,9 +960,10 @@ function SubscriberPanel({
                   {canOperate() && (
                     <button
                       className="btn h-9 min-h-9"
-                      onClick={() => void activate(customer.id)}
+                      onClick={() => setAccessCustomer(customer)}
                     >
-                      Activation code
+                      <Eye className="h-4 w-4" />
+                      Access
                     </button>
                   )}
                 </td>
@@ -988,7 +979,159 @@ function SubscriberPanel({
           </tbody>
         </table>
       </div>
-    </section>
+      </section>
+      {accessCustomer && (
+        <SubscriberAccessModal
+          customer={accessCustomer}
+          close={() => setAccessCustomer(null)}
+        />
+      )}
+    </>
+  );
+}
+
+function SubscriberAccessModal({
+  customer,
+  close,
+}: {
+  customer: Customer;
+  close: () => void;
+}) {
+  const [access, setAccess] = useState<PlaybackAccess | null>(null),
+    [activation, setActivation] = useState(""),
+    [notice, setNotice] = useState(""),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+
+  async function generate() {
+    setBusy(true);
+    setError("");
+    try {
+      setAccess(await api.createPlaybackAccess(customer.id));
+      setNotice("Secure links generated.");
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function copy(value: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setNotice(`${label} copied to clipboard.`);
+    } catch {
+      setError("Clipboard access was blocked by the browser.");
+    }
+  }
+  async function activate() {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api.createActivation(customer.id, {
+        name: "IPTV device",
+        type: "STB",
+      });
+      setActivation(result.activationCode);
+      setNotice("Activation code created; it expires in 15 minutes.");
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function downloadPlaylist() {
+    if (!access) return;
+    const link = document.createElement("a");
+    link.href = access.playlistUrl;
+    link.download = `${customer.username || customer.id}.m3u`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+
+  const subscription = customer.subscriptions[0];
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-sm">
+      <div className="card max-h-[90vh] w-full max-w-2xl overflow-y-auto p-6">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[.18em] text-brand">
+              Subscriber access
+            </p>
+            <h2 className="mt-1 text-xl font-bold">{customer.name}</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              {customer.username || customer.email} · {subscription?.package?.name || "No active plan"}
+            </p>
+          </div>
+          <button className="btn h-9 w-9 p-0" onClick={close} aria-label="Close">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="mt-5 grid gap-3 sm:grid-cols-2">
+          <button className="btn-primary" onClick={generate} disabled={busy}>
+            {busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
+            Generate secure links
+          </button>
+          <button className="btn" onClick={activate} disabled={busy}>
+            <Radio className="h-4 w-4" />
+            Activation code
+          </button>
+        </div>
+
+        {notice && <p className="mt-4 rounded-lg border border-brand/30 bg-brand/10 p-3 text-sm text-brand">{notice}</p>}
+        {error && <p className="mt-4 rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm text-danger">{error}</p>}
+        {activation && (
+          <div className="mt-4 rounded-xl border border-line p-4">
+            <span className="text-xs uppercase tracking-wider text-slate-500">Device activation code</span>
+            <strong className="mt-2 block font-mono text-2xl tracking-[.2em]">{activation}</strong>
+          </div>
+        )}
+
+        {access && (
+          <div className="mt-5 space-y-4">
+            <div className="rounded-xl border border-line p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <strong className="text-sm">Full M3U playlist</strong>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {access.channels} channel{access.channels === 1 ? "" : "s"} · expires in {Math.round(access.expiresIn / 3600)} hours
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button className="btn" onClick={() => void copy(access.playlistUrl, "M3U link")}>
+                    <ClipboardCopy className="h-4 w-4" />
+                    Copy M3U
+                  </button>
+                  <button className="btn" onClick={downloadPlaylist}>
+                    <Download className="h-4 w-4" />
+                    Download
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div className="rounded-xl border border-line">
+              <div className="border-b border-line p-4">
+                <strong className="text-sm">Channel M3U8 links</strong>
+              </div>
+              <div className="divide-y divide-line">
+                {access.channelUrls.map((channel) => (
+                  <div key={channel.id} className="flex items-center justify-between gap-3 p-4">
+                    <span className="min-w-0 truncate text-sm">
+                      {channel.number} · {channel.name}
+                    </span>
+                    <button className="btn shrink-0" onClick={() => void copy(channel.url, `${channel.name} M3U8 link`)}>
+                      <ClipboardCopy className="h-4 w-4" />
+                      Copy M3U8
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 function SubscriberModal({

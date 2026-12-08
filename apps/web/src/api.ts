@@ -61,6 +61,15 @@ export interface Subscription {
   customer: { name: string; username?: string };
   package: ChannelPackage;
 }
+export interface PlaybackAccess {
+  playbackToken: string;
+  expiresIn: number;
+  playlistUrl: string;
+  epgUrl: string;
+  channels: number;
+  channelUrls: { id: string; number: number; name: string; url: string }[];
+  vodItems: number;
+}
 let token = sessionStorage.getItem("tayo.access") || "";
 export const getToken = () => token;
 let roles: string[] = JSON.parse(sessionStorage.getItem("tayo.roles") || "[]");
@@ -161,6 +170,10 @@ export const api = {
       `/customers/${customerId}/devices/activation`,
       { method: "POST", body: JSON.stringify(data) },
     ),
+  createPlaybackAccess: (customerId: string) =>
+    request<PlaybackAccess>(`/customers/${customerId}/playback-access`, {
+      method: "POST",
+    }),
   createVod: (data: any) =>
     request<any>("/vod", { method: "POST", body: JSON.stringify(data) }),
   scheduleRecording: (data: any) =>

@@ -18,6 +18,7 @@ import {
   MinLength,
 } from "class-validator";
 import { Roles } from "../auth/auth.decorators";
+import { PlaybackAuthService } from "./playback-auth.service";
 import { SubscribersService } from "./subscribers.service";
 
 class CreateCustomerDto {
@@ -58,7 +59,10 @@ class RenewDto {
 
 @Controller()
 export class SubscribersController {
-  constructor(private service: SubscribersService) {}
+  constructor(
+    private service: SubscribersService,
+    private playback: PlaybackAuthService,
+  ) {}
   @Get("customers") customers() {
     return this.service.customers();
   }
@@ -78,6 +82,11 @@ export class SubscribersController {
     @Body() dto: PasswordDto,
   ) {
     return this.service.resetPassword(id, dto.password);
+  }
+  @Roles(RoleName.OPERATOR) @Post("customers/:id/playback-access") playbackAccess(
+    @Param("id") id: string,
+  ) {
+    return this.playback.issueForOperator(id);
   }
   @Get("packages") packages() {
     return this.service.packages();

@@ -89,14 +89,33 @@ export class PlaybackAuthService {
         expiresAt: new Date(Date.now() + hours * 3600000),
       },
     });
+    const base = process.env.PUBLIC_BASE_URL || "http://localhost:8080";
+    const channels = await this.prisma.channel.findMany({
+      where: { id: { in: entitlement.channelIds } },
+      orderBy: { number: "asc" },
+      select: { id: true, number: true, name: true },
+    });
+    const suffix = `?token=${encodeURIComponent(token)}`;
     return {
       playbackToken: token,
       expiresIn: hours * 3600,
-      playlistUrl: `${process.env.PUBLIC_BASE_URL || "http://localhost:8080"}/api/v1/playlist.m3u?token=${encodeURIComponent(token)}`,
-      epgUrl: `${process.env.PUBLIC_BASE_URL || "http://localhost:8080"}/api/v1/epg/xmltv?token=${encodeURIComponent(token)}`,
+      playlistUrl: `${base}/api/v1/playlist.m3u${suffix}`,
+      epgUrl: `${base}/api/v1/epg/xmltv${suffix}`,
       channels: entitlement.channelIds.length,
+      channelUrls: channels.map((channel) => ({
+        ...channel,
+        url: `${base}/hls/${channel.id}/index.m3u8${suffix}`,
+      })),
       vodItems: entitlement.vodItemIds.length,
     };
+  }
+  async issueForOperator(customerId: string) {
+    const customer = await this.prisma.customer.findUnique({
+      where: { id: customerId },
+      select: { id: true, enabled: true },
+    });
+    if (!customer?.enabled) throw new NotFoundException("Customer not found");
+    return this.issue(customer.id, undefined, "Operator generated access");
   }
   async customerLogin(username: string, password: string) {
     const customer = await this.prisma.customer.findUnique({
