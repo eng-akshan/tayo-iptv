@@ -1,0 +1,173 @@
+name: tayo-iptv
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      {
+        POSTGRES_DB: "${POSTGRES_DB}",
+        POSTGRES_USER: "${POSTGRES_USER}",
+        POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}",
+      }
+    volumes: ["postgres_data:/var/lib/postgresql/data"]
+    networks: [backend]
+    healthcheck:
+      {
+        test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"],
+        interval: 10s,
+        timeout: 5s,
+        retries: 10,
+      }
+    restart: unless-stopped
+  redis:
+    image: redis:7.4-alpine
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--requirepass",
+        "${REDIS_PASSWORD}",
+      ]
+    volumes: ["redis_data:/data"]
+    networks: [backend]
+    healthcheck:
+      {
+        test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"],
+        interval: 10s,
+        timeout: 5s,
+        retries: 10,
+      }
+    restart: unless-stopped
+  migrate:
+    build: { context: ., dockerfile: deploy/Dockerfile.api, target: migrate }
+    env_file: .env
+    command:
+      [
+        "node_modules/.bin/prisma",
+        "migrate",
+        "deploy",
+        "--schema",
+        "prisma/schema.prisma",
+      ]
+    depends_on: { postgres: { condition: service_healthy } }
+    networks: [backend]
+    restart: "no"
+  seed:
+    build: { context: ., dockerfile: deploy/Dockerfile.api, target: seed }
+    profiles: [tools]
+    env_file: .env
+    depends_on:
+      {
+        postgres: { condition: service_healthy },
+        migrate: { condition: service_completed_successfully },
+      }
+    networks: [backend]
+    restart: "no"
+  mediamtx:
+    image: bluenviron/mediamtx:1
+    environment:
+      MTX_RTSPTRANSPORTS: tcp
+      MTX_HLS: "yes"
+      MTX_WEBRTC: "yes"
+      MTX_RTMP: "no"
+      MTX_SRT: "no"
+    networks: [backend]
+    restart: unless-stopped
+  api:
+    build: { context: ., dockerfile: deploy/Dockerfile.api }
+    env_file: .env
+    depends_on:
+      {
+        postgres: { condition: service_healthy },
+        redis: { condition: service_healthy },
+        migrate: { condition: service_completed_successfully },
+      }
+    networks: [backend]
+    healthcheck:
+      {
+        test:
+          [
+            "CMD",
+            "node",
+            "-e",
+            "fetch('http://127.0.0.1:3000/api/v1/health/ready').then(r=>{if(!r.ok)process.exit(1)})",
+          ],
+        interval: 15s,
+        timeout: 5s,
+        retries: 10,
+      }
+    restart: unless-stopped
+  worker:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.worker
+      args:
+        TSDUCK_DEB_URL: ${TSDUCK_DEB_URL:-}
+    env_file: .env
+    # Enable host networking in deploy/docker-compose.multicast.yml on Linux where multicast cannot reach the bridge.
+    depends_on:
+      {
+        postgres: { condition: service_healthy },
+        redis: { condition: service_healthy },
+        migrate: { condition: service_completed_successfully },
+        mediamtx: { condition: service_started },
+      }
+    volumes:
+      [
+        "hls_data:/var/lib/tayo/hls",
+        "backup_data:/var/lib/tayo/backups",
+        "vod_data:/var/lib/tayo/vod",
+        "vod_import:/var/lib/tayo/import",
+        "recording_data:/var/lib/tayo/recordings",
+      ]
+    networks: [backend]
+    stop_grace_period: 20s
+    deploy: { resources: { limits: { cpus: "8.0", memory: 16G } } }
+    restart: unless-stopped
+  web:
+    build: { context: ., dockerfile: deploy/Dockerfile.web }
+    ports: ["127.0.0.1:${HTTP_PORT:-8080}:8080"]
+    volumes:
+      [
+        "hls_data:/var/lib/tayo/hls:ro",
+        "vod_data:/var/lib/tayo/vod:ro",
+        "recording_data:/var/lib/tayo/recordings:ro",
+      ]
+    depends_on: { api: { condition: service_healthy } }
+    networks: [backend]
+    restart: unless-stopped
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml"]
+    volumes:
+      [
+        "./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro",
+        "prometheus_data:/prometheus",
+      ]
+    networks: [backend]
+    restart: unless-stopped
+  grafana:
+    image: grafana/grafana:11.4.0
+    environment: { GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD}" }
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3001}:3000"]
+    volumes:
+      [
+        "grafana_data:/var/lib/grafana",
+        "./deploy/grafana/provisioning:/etc/grafana/provisioning:ro",
+        "./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro",
+      ]
+    networks: [backend]
+    restart: unless-stopped
+networks: { backend: { internal: true } }
+volumes:
+  {
+    postgres_data: {},
+    redis_data: {},
+    hls_data: {},
+    backup_data: {},
+    vod_data: {},
+    vod_import: {},
+    recording_data: {},
+    prometheus_data: {},
+    grafana_data: {},
+  }

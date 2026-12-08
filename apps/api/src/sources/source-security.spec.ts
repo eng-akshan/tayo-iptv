@@ -1,0 +1,22 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { SourceProtocol } from "@prisma/client";
+import { validateSourceUrl } from "./source-security";
+describe("source URL policy", () => {
+  afterEach(() => delete process.env.SOURCE_ALLOW_PUBLIC_HTTP);
+  it("accepts configured multicast", async () =>
+    expect(
+      await validateSourceUrl("udp://239.10.10.10:5000", SourceProtocol.UDP),
+    ).toContain("239.10.10.10"));
+  it("rejects a mismatched scheme", async () =>
+    await expect(
+      validateSourceUrl("http://10.0.0.2/live", SourceProtocol.UDP),
+    ).rejects.toThrow());
+  it("blocks metadata endpoints", async () =>
+    await expect(
+      validateSourceUrl("http://169.254.169.254/latest", SourceProtocol.HTTP),
+    ).rejects.toThrow());
+  it("rejects inline credentials", async () =>
+    await expect(
+      validateSourceUrl("rtsp://user:pass@10.0.0.4/live", SourceProtocol.RTSP),
+    ).rejects.toThrow());
+});

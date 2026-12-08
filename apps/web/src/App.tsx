@@ -1,0 +1,1646 @@
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Activity,
+  Antenna,
+  ChevronRight,
+  CircleUserRound,
+  Clock3,
+  Database,
+  Film,
+  HardDrive,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Moon,
+  Network,
+  Plus,
+  Play,
+  Radio,
+  RefreshCw,
+  Search,
+  Server,
+  Settings,
+  Square,
+  Sun,
+  TriangleAlert,
+  Users,
+  X,
+  Zap,
+} from "lucide-react";
+import { io } from "socket.io-client";
+import {
+  api,
+  canAdmin,
+  canOperate,
+  Channel,
+  ChannelPackage,
+  Customer,
+  getToken,
+  Profile,
+  Source,
+  Status,
+  Subscription,
+} from "./api";
+import { VideoPlayer } from "./components/VideoPlayer";
+
+const tone: Record<Status, string> = {
+  ONLINE: "bg-brand/10 text-brand border-brand/20",
+  WARNING: "bg-warning/10 text-warning border-warning/20",
+  ERROR: "bg-danger/10 text-danger border-danger/20",
+  OFFLINE: "bg-slate-500/10 text-slate-400 border-slate-500/20",
+  STARTING: "bg-sky-500/10 text-sky-400 border-sky-500/20",
+  STOPPING: "bg-violet-500/10 text-violet-400 border-violet-500/20",
+};
+function StatusPill({ status }: { status: Status }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-semibold ${tone[status]}`}
+    >
+      <i className="h-1.5 w-1.5 rounded-full bg-current" />
+      {status.toLowerCase()}
+    </span>
+  );
+}
+function Login({ onLogin }: { onLogin: () => void }) {
+  const [email, setEmail] = useState("admin@example.invalid"),
+    [password, setPassword] = useState(""),
+    [mfaCode, setMfaCode] = useState(""),
+    [error, setError] = useState(""),
+    [loading, setLoading] = useState(false);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    setError("");
+    try {
+      await api.login(email, password, mfaCode || undefined);
+      onLogin();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  return (
+    <main className="grid min-h-screen lg:grid-cols-[1.1fr_.9fr]">
+      <section className="relative hidden overflow-hidden border-r border-line bg-panel p-12 lg:flex lg:flex-col lg:justify-between">
+        <div className="absolute inset-0 opacity-25 [background-image:radial-gradient(circle_at_30%_20%,#25d8a5_0,transparent_25%),radial-gradient(circle_at_70%_80%,#2563eb_0,transparent_28%)]" />
+        <Brand />
+        <div className="relative max-w-xl">
+          <p className="mb-4 text-sm font-semibold uppercase tracking-[.22em] text-brand">
+            Broadcast operations, reimagined
+          </p>
+          <h1 className="text-5xl font-bold leading-[1.08]">
+            Your entire headend.
+            <br />
+            One clear signal.
+          </h1>
+          <p className="mt-6 max-w-lg text-lg leading-8 text-slate-400">
+            Monitor, control, and protect authorized live television streams
+            from a single operational console.
+          </p>
+        </div>
+        <p className="relative text-sm text-slate-500">
+          TAYO IPTV HEADEND · Secure self-hosted operations
+        </p>
+      </section>
+      <section className="flex items-center justify-center p-6">
+        <form onSubmit={submit} className="w-full max-w-md">
+          <div className="mb-10 lg:hidden">
+            <Brand />
+          </div>
+          <p className="text-sm font-semibold text-brand">
+            CONTROL ROOM ACCESS
+          </p>
+          <h2 className="mt-2 text-3xl font-bold">Welcome back</h2>
+          <p className="mt-2 text-slate-400">
+            Sign in with your operations account.
+          </p>
+          <div className="mt-8">
+            <label className="label">Email address</label>
+            <input
+              className="input"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="username"
+            />
+          </div>
+          <div className="mt-5">
+            <label className="label">Password</label>
+            <input
+              className="input"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              autoFocus
+            />
+          </div>
+          <div className="mt-5">
+            <label className="label">Authenticator code (if enabled)</label>
+            <input
+              className="input"
+              value={mfaCode}
+              onChange={(e) =>
+                setMfaCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+              }
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              placeholder="6-digit code"
+            />
+          </div>
+          {error && (
+            <p className="mt-4 rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm text-danger">
+              {error}
+            </p>
+          )}
+          <button className="btn-primary mt-6 w-full" disabled={loading}>
+            {loading ? (
+              <RefreshCw className="h-4 w-4 animate-spin" />
+            ) : (
+              <Zap className="h-4 w-4" />
+            )}
+            {loading ? "Signing in…" : "Sign in to headend"}
+          </button>
+        </form>
+      </section>
+    </main>
+  );
+}
+function Brand() {
+  return (
+    <div className="relative flex items-center gap-3">
+      <div className="grid h-10 w-10 place-items-center rounded-xl bg-brand text-ink shadow-glow">
+        <Radio className="h-6 w-6" />
+      </div>
+      <div>
+        <strong className="block tracking-[.14em]">TAYO</strong>
+        <span className="text-xs font-medium text-slate-500">IPTV HEADEND</span>
+      </div>
+    </div>
+  );
+}
+
+function Dashboard() {
+  const [channels, setChannels] = useState<Channel[]>([]),
+    [summary, setSummary] = useState<any>(null),
+    [search, setSearch] = useState(""),
+    [selectedIds, setSelectedIds] = useState<Set<string>>(new Set()),
+    [selected, setSelected] = useState<Channel | null>(null),
+    [dark, setDark] = useState(true),
+    [modal, setModal] = useState<"channel" | "source" | null>(null),
+    [subscriberModal, setSubscriberModal] = useState<
+      "customer" | "package" | "subscription" | null
+    >(null),
+    [mediaModal, setMediaModal] = useState<"vod" | "recording" | null>(null),
+    [sources, setSources] = useState<Source[]>([]),
+    [profiles, setProfiles] = useState<Profile[]>([]),
+    [customers, setCustomers] = useState<Customer[]>([]),
+    [packages, setPackages] = useState<ChannelPackage[]>([]),
+    [subscriptions, setSubscriptions] = useState<Subscription[]>([]),
+    [vod, setVod] = useState<any[]>([]),
+    [recordings, setRecordings] = useState<any[]>([]),
+    [error, setError] = useState("");
+  const load = useCallback(async () => {
+    try {
+      const [c, s, so, p, cu, pk, su, vo, re] = await Promise.all([
+        api.channels(),
+        api.summary(),
+        api.sources(),
+        api.profiles(),
+        api.customers(),
+        api.packages(),
+        api.subscriptions(),
+        api.vod(),
+        api.recordings(),
+      ]);
+      setChannels(c);
+      setSummary(s);
+      setSources(so);
+      setProfiles(p);
+      setCustomers(cu);
+      setPackages(pk);
+      setSubscriptions(su);
+      setVod(vo);
+      setRecordings(re);
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+  useEffect(() => {
+    load();
+    const timer = setInterval(load, 15000);
+    const socket = io({ auth: { token: getToken() } });
+    socket.on("channel.status", (event: any) =>
+      setChannels((old) =>
+        old.map((c) =>
+          c.id === event.channelId
+            ? { ...c, status: event.status, statusMessage: event.message }
+            : c,
+        ),
+      ),
+    );
+    socket.on("server.metric", (event: any) =>
+      setSummary((old: any) => ({
+        ...old,
+        servers: old?.servers?.map((server: any) =>
+          server.id === event.serverId ? { ...server, ...event } : server,
+        ),
+      })),
+    );
+    socket.on("alert", () => void load());
+    return () => {
+      clearInterval(timer);
+      socket.close();
+    };
+  }, [load]);
+  const visible = useMemo(
+    () =>
+      channels.filter((c) =>
+        `${c.number} ${c.name}`.toLowerCase().includes(search.toLowerCase()),
+      ),
+    [channels, search],
+  );
+  async function action(id: string, a: "start" | "stop" | "restart") {
+    try {
+      await api.action(id, a);
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  async function bulkAction(a: "start" | "stop" | "restart") {
+    if (!selectedIds.size) return;
+    try {
+      const result = await api.bulkAction([...selectedIds], a);
+      setError(
+        `${result.accepted} channel action(s) accepted${result.failed ? `; ${result.failed} failed` : ""}.`,
+      );
+      setSelectedIds(new Set());
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  async function runBackup() {
+    try {
+      await api.runBackup();
+      setError("Backup job accepted and queued for verification.");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  function toggleTheme() {
+    const next = !dark;
+    setDark(next);
+    document.documentElement.classList.toggle("dark", next);
+  }
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-950 dark:bg-ink dark:text-slate-100">
+      <aside className="fixed inset-y-0 hidden w-64 border-r border-slate-200 bg-white p-5 dark:border-line dark:bg-panel lg:block">
+        <Brand />
+        <nav className="mt-10 space-y-1">
+          <Nav icon={LayoutDashboard} label="Overview" active />
+          <Nav icon={Antenna} label="Live channels" />
+          <Nav icon={Server} label="Input sources" />
+          <Nav icon={Activity} label="Signal monitor" />
+          <Nav icon={Users} label="Subscribers" />
+          <Nav icon={Film} label="Media library" muted />
+        </nav>
+        <div className="absolute bottom-5 left-5 right-5">
+          <Nav icon={Settings} label="Settings" />
+          <button
+            onClick={() => {
+              sessionStorage.clear();
+              location.reload();
+            }}
+            className="mt-2 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-white/5 dark:hover:text-white"
+          >
+            <LogOut className="h-4 w-4" />
+            Sign out
+          </button>
+        </div>
+      </aside>
+      <main className="lg:pl-64">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-200 bg-white/90 px-5 backdrop-blur dark:border-line dark:bg-ink/90 lg:px-8">
+          <div className="flex items-center gap-3">
+            <Menu className="h-5 w-5 lg:hidden" />
+            <span className="text-sm text-slate-500">Operations</span>
+            <ChevronRight className="h-4 w-4 text-slate-600" />
+            <strong className="text-sm">Overview</strong>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={toggleTheme}
+              className="btn h-10 w-10 p-0"
+              aria-label="Toggle theme"
+            >
+              {dark ? (
+                <Sun className="h-4 w-4" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
+            </button>
+            <button className="btn h-10 w-10 p-0" aria-label="Account">
+              <CircleUserRound className="h-5 w-5" />
+            </button>
+          </div>
+        </header>
+        <div className="p-5 lg:p-8">
+          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+            <div>
+              <p className="text-sm font-semibold text-brand">
+                LIVE OPERATIONS · PHASE 2
+              </p>
+              <h1 className="mt-1 text-3xl font-bold tracking-tight">
+                Headend overview
+              </h1>
+              <p className="mt-2 text-slate-500">
+                Failover, alerts, resources, and verified backups in real time.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {canAdmin() && (
+                <button className="btn" onClick={runBackup}>
+                  <Database className="h-4 w-4" />
+                  Backup now
+                </button>
+              )}
+              {canOperate() && (
+                <>
+                  <button className="btn" onClick={() => setModal("source")}>
+                    <Plus className="h-4 w-4" />
+                    Source
+                  </button>
+                  <button
+                    className="btn-primary"
+                    onClick={() => setModal("channel")}
+                  >
+                    <Plus className="h-4 w-4" />
+                    Add channel
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+          {error && (
+            <p className="mt-5 rounded-xl border border-brand/30 bg-brand/10 p-3 text-sm text-brand">
+              {error}
+            </p>
+          )}
+          <section className="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Metric
+              label="Total channels"
+              value={summary?.channels.total ?? "—"}
+              icon={Radio}
+            />
+            <Metric
+              label="Online"
+              value={summary?.channels.online ?? "—"}
+              icon={Activity}
+              color="text-brand"
+            />
+            <Metric
+              label="Warnings"
+              value={summary?.channels.warning ?? "—"}
+              icon={TriangleAlert}
+              color="text-warning"
+            />
+            <Metric
+              label="Offline"
+              value={summary?.channels.offline ?? "—"}
+              icon={Square}
+              color="text-danger"
+            />
+          </section>
+          <section className="card mt-6 overflow-hidden">
+            <div className="flex flex-col justify-between gap-4 border-b border-slate-200 p-5 dark:border-line sm:flex-row sm:items-center">
+              <div>
+                <h2 className="font-semibold">Live channels</h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  {channels.length} configured services
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {canOperate() && selectedIds.size > 0 && (
+                  <>
+                    <button className="btn" onClick={() => bulkAction("start")}>
+                      Start {selectedIds.size}
+                    </button>
+                    <button
+                      className="btn"
+                      onClick={() => bulkAction("restart")}
+                    >
+                      Restart
+                    </button>
+                    <button className="btn" onClick={() => bulkAction("stop")}>
+                      Stop
+                    </button>
+                  </>
+                )}
+                <label className="relative">
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                  <input
+                    className="input w-full pl-9 sm:w-64"
+                    placeholder="Search channels"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                </label>
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] text-left text-sm">
+                <thead className="bg-slate-100/80 text-xs uppercase tracking-wider text-slate-500 dark:bg-ink/50">
+                  <tr>
+                    <th className="px-5 py-3">
+                      <input
+                        type="checkbox"
+                        aria-label="Select visible channels"
+                        checked={
+                          visible.length > 0 &&
+                          visible.every((channel) =>
+                            selectedIds.has(channel.id),
+                          )
+                        }
+                        onChange={(event) =>
+                          setSelectedIds((current) => {
+                            const next = new Set(current);
+                            visible.forEach((channel) =>
+                              event.target.checked
+                                ? next.add(channel.id)
+                                : next.delete(channel.id),
+                            );
+                            return next;
+                          })
+                        }
+                      />
+                    </th>
+                    <th className="px-5 py-3">Channel</th>
+                    <th className="px-5 py-3">Active input</th>
+                    <th className="px-5 py-3">Status</th>
+                    <th className="px-5 py-3">Signal</th>
+                    <th className="px-5 py-3 text-right">Controls</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.map((c) => (
+                    <tr
+                      key={c.id}
+                      className="border-t border-slate-200 hover:bg-slate-50 dark:border-line dark:hover:bg-white/[.02]"
+                    >
+                      <td className="px-5 py-4">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${c.name}`}
+                          checked={selectedIds.has(c.id)}
+                          onChange={(event) =>
+                            setSelectedIds((current) => {
+                              const next = new Set(current);
+                              event.target.checked
+                                ? next.add(c.id)
+                                : next.delete(c.id);
+                              return next;
+                            })
+                          }
+                        />
+                      </td>
+                      <td className="px-5 py-4">
+                        <button
+                          onClick={() => setSelected(c)}
+                          className="flex items-center gap-3 text-left"
+                        >
+                          <span className="grid h-10 w-10 place-items-center rounded-lg bg-slate-100 font-bold text-slate-500 dark:bg-white/5">
+                            {c.number}
+                          </span>
+                          <span>
+                            <strong className="block">{c.name}</strong>
+                            <span className="text-xs text-slate-500">
+                              {c.outputProtocol} · {c.profile.name}
+                            </span>
+                          </span>
+                        </button>
+                      </td>
+                      <td className="px-5 py-4">
+                        <span className="block font-medium">
+                          {c.sources.find(
+                            (s) => s.sourceId === c.activeSourceId,
+                          )?.source.name ||
+                            c.sources[0]?.source.name ||
+                            "No source"}
+                        </span>
+                        <span className="text-xs text-slate-500">
+                          {c.sources.length > 1
+                            ? `${c.sources.length - 1} backup source(s)`
+                            : c.sources[0]?.source.protocol}
+                        </span>
+                      </td>
+                      <td className="px-5 py-4">
+                        <StatusPill status={c.status} />
+                      </td>
+                      <td
+                        className="max-w-[220px] truncate px-5 py-4 text-slate-500"
+                        title={c.statusMessage}
+                      >
+                        {c.statusMessage || "No recent observation"}
+                      </td>
+                      <td className="px-5 py-4">
+                        <div className="flex justify-end gap-2">
+                          <button
+                            className="btn h-9 min-h-9 px-3"
+                            onClick={() =>
+                              action(
+                                c.id,
+                                c.status === "ONLINE" ? "restart" : "start",
+                              )
+                            }
+                          >
+                            {c.status === "ONLINE" ? (
+                              <RefreshCw className="h-4 w-4" />
+                            ) : (
+                              <Activity className="h-4 w-4" />
+                            )}
+                          </button>
+                          <button
+                            className="btn h-9 min-h-9 px-3"
+                            onClick={() => action(c.id, "stop")}
+                          >
+                            <Square className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {!visible.length && (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="p-12 text-center text-slate-500"
+                      >
+                        No channels match this view.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+          <section className="mt-6 grid gap-6 xl:grid-cols-[1.2fr_.8fr]">
+            <div className="card p-5">
+              <h2 className="font-semibold">Streaming servers</h2>
+              <p className="mt-1 text-sm text-slate-500">
+                Live worker heartbeat and capacity
+              </p>
+              <div className="mt-5 space-y-4">
+                {summary?.servers?.map((s: any) => (
+                  <ServerHealth key={s.id} server={s} />
+                ))}
+                {!summary?.servers?.length && (
+                  <p className="py-8 text-center text-sm text-slate-500">
+                    No worker heartbeat received yet.
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="card p-5">
+              <h2 className="font-semibold">Active alerts</h2>
+              <p className="mt-1 text-sm text-slate-500">
+                Deduplicated operational incidents
+              </p>
+              <div className="mt-4 space-y-3">
+                {summary?.recentAlerts?.map((a: any) => (
+                  <div
+                    key={a.id}
+                    className="rounded-xl border border-line bg-ink/40 p-3"
+                  >
+                    <div className="flex items-center gap-2">
+                      <TriangleAlert
+                        className={`h-4 w-4 ${a.severity === "CRITICAL" ? "text-danger" : "text-warning"}`}
+                      />
+                      <strong className="text-sm">
+                        {a.type.replaceAll("_", " ")}
+                      </strong>
+                    </div>
+                    <p className="mt-2 text-sm text-slate-400">{a.message}</p>
+                  </div>
+                ))}
+                {!summary?.recentAlerts?.length && (
+                  <p className="py-8 text-center text-sm text-slate-500">
+                    No active alerts.
+                  </p>
+                )}
+              </div>
+            </div>
+          </section>
+          <SubscriberPanel
+            customers={customers}
+            packages={packages}
+            subscriptions={subscriptions}
+            summary={summary?.subscribers}
+            open={setSubscriberModal}
+          />
+          <MediaPanel vod={vod} recordings={recordings} open={setMediaModal} />
+        </div>
+      </main>
+      {selected && (
+        <Preview
+          channel={selected}
+          close={() => setSelected(null)}
+          action={action}
+        />
+      )}{" "}
+      {modal && (
+        <CreateModal
+          kind={modal}
+          sources={sources}
+          profiles={profiles}
+          close={() => setModal(null)}
+          done={() => {
+            setModal(null);
+            load();
+          }}
+        />
+      )}
+      {subscriberModal && (
+        <SubscriberModal
+          kind={subscriberModal}
+          customers={customers}
+          packages={packages}
+          channels={channels}
+          close={() => setSubscriberModal(null)}
+          done={() => {
+            setSubscriberModal(null);
+            void load();
+          }}
+        />
+      )}
+      {mediaModal && (
+        <MediaModal
+          kind={mediaModal}
+          channels={channels}
+          packages={packages}
+          close={() => setMediaModal(null)}
+          done={() => {
+            setMediaModal(null);
+            void load();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+function Nav({
+  icon: Icon,
+  label,
+  active,
+  muted,
+}: {
+  icon: any;
+  label: string;
+  active?: boolean;
+  muted?: boolean;
+}) {
+  return (
+    <button
+      disabled={muted}
+      className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${active ? "bg-brand/10 text-brand" : "text-slate-400 hover:bg-white/5 hover:text-white"} ${muted ? "cursor-not-allowed opacity-40" : ""}`}
+    >
+      <Icon className="h-4 w-4" />
+      {label}
+      {muted && <span className="ml-auto text-[10px] uppercase">soon</span>}
+    </button>
+  );
+}
+function SubscriberPanel({
+  customers,
+  packages,
+  subscriptions,
+  summary,
+  open,
+}: {
+  customers: Customer[];
+  packages: ChannelPackage[];
+  subscriptions: Subscription[];
+  summary: any;
+  open: (kind: "customer" | "package" | "subscription") => void;
+}) {
+  const [activation, setActivation] = useState("");
+  async function activate(customerId: string) {
+    try {
+      const result = await api.createActivation(customerId, {
+        name: "IPTV device",
+        type: "STB",
+      });
+      setActivation(`${result.activationCode} · expires in 15 minutes`);
+    } catch (error) {
+      setActivation((error as Error).message);
+    }
+  }
+  return (
+    <section className="card mt-6 overflow-hidden">
+      <div className="flex flex-col gap-4 border-b border-line p-5 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[.18em] text-brand">
+            Phase 3
+          </p>
+          <h2 className="mt-1 font-semibold">Subscriber operations</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Customers, plans, subscriptions, and secure device activation
+          </p>
+        </div>
+        {canOperate() && (
+          <div className="flex flex-wrap gap-2">
+            <button className="btn" onClick={() => open("customer")}>
+              <Plus className="h-4 w-4" />
+              Customer
+            </button>
+            <button className="btn" onClick={() => open("package")}>
+              <Plus className="h-4 w-4" />
+              Package
+            </button>
+            <button
+              className="btn-primary"
+              onClick={() => open("subscription")}
+            >
+              <Plus className="h-4 w-4" />
+              Subscription
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="grid gap-4 border-b border-line p-5 sm:grid-cols-3">
+        <Metric
+          label="Active customers"
+          value={summary?.customers ?? customers.length}
+          icon={Users}
+        />
+        <Metric
+          label="Active subscriptions"
+          value={
+            summary?.activeSubscriptions ??
+            subscriptions.filter((s) => s.status === "ACTIVE").length
+          }
+          icon={Zap}
+          color="text-brand"
+        />
+        <Metric
+          label="Activated devices"
+          value={summary?.devices ?? 0}
+          icon={Radio}
+        />
+      </div>
+      {activation && (
+        <div className="mx-5 mt-5 rounded-xl border border-brand/30 bg-brand/10 p-3 text-sm text-brand">
+          <strong>Activation code:</strong> {activation}
+        </div>
+      )}
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[700px] text-left text-sm">
+          <thead className="bg-ink/40 text-xs uppercase tracking-wider text-slate-500">
+            <tr>
+              <th className="px-5 py-3">Customer</th>
+              <th className="px-5 py-3">Subscription</th>
+              <th className="px-5 py-3">Devices</th>
+              <th className="px-5 py-3 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {customers.slice(0, 10).map((customer) => (
+              <tr key={customer.id} className="border-t border-line">
+                <td className="px-5 py-4">
+                  <strong className="block">{customer.name}</strong>
+                  <span className="text-xs text-slate-500">
+                    {customer.username || customer.email}
+                  </span>
+                </td>
+                <td className="px-5 py-4">
+                  {customer.subscriptions[0]?.package?.name || "No active plan"}
+                  <span className="block text-xs text-slate-500">
+                    {customer.subscriptions[0]?.expiresAt
+                      ? new Date(
+                          customer.subscriptions[0].expiresAt,
+                        ).toLocaleDateString()
+                      : "—"}
+                  </span>
+                </td>
+                <td className="px-5 py-4">
+                  {customer._count.devices} /{" "}
+                  {customer.subscriptions[0]?.package?.deviceLimit || 0}
+                </td>
+                <td className="px-5 py-4 text-right">
+                  {canOperate() && (
+                    <button
+                      className="btn h-9 min-h-9"
+                      onClick={() => void activate(customer.id)}
+                    >
+                      Activation code
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {!customers.length && (
+              <tr>
+                <td colSpan={4} className="p-10 text-center text-slate-500">
+                  No customers yet.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+function SubscriberModal({
+  kind,
+  customers,
+  packages,
+  channels,
+  close,
+  done,
+}: {
+  kind: "customer" | "package" | "subscription";
+  customers: Customer[];
+  packages: ChannelPackage[];
+  channels: Channel[];
+  close: () => void;
+  done: () => void;
+}) {
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    const data = new FormData(event.currentTarget);
+    try {
+      if (kind === "customer")
+        await api.createCustomer({
+          name: data.get("name"),
+          email: data.get("email") || undefined,
+          username: data.get("username"),
+          password: data.get("password"),
+        });
+      if (kind === "package")
+        await api.createPackage({
+          name: data.get("name"),
+          description: data.get("description") || undefined,
+          durationDays: Number(data.get("durationDays")),
+          maxConnections: Number(data.get("maxConnections")),
+          deviceLimit: Number(data.get("deviceLimit")),
+          price: Number(data.get("price")),
+          currency: data.get("currency"),
+          channelIds: data.getAll("channelIds"),
+        });
+      if (kind === "subscription")
+        await api.createSubscription({
+          customerId: data.get("customerId"),
+          packageId: data.get("packageId"),
+        });
+      done();
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-sm">
+      <form
+        onSubmit={submit}
+        className="card max-h-[90vh] w-full max-w-xl overflow-y-auto p-6"
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="text-xl font-bold">New {kind}</h2>
+          <button type="button" className="btn h-9 w-9 p-0" onClick={close}>
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        {kind === "customer" && (
+          <>
+            <label className="label mt-6">Customer name</label>
+            <input className="input" name="name" required />
+            <label className="label mt-4">Username</label>
+            <input className="input" name="username" minLength={3} required />
+            <label className="label mt-4">Email (optional)</label>
+            <input className="input" name="email" type="email" />
+            <label className="label mt-4">Initial password</label>
+            <input
+              className="input"
+              name="password"
+              type="password"
+              minLength={14}
+              required
+            />
+          </>
+        )}
+        {kind === "package" && (
+          <>
+            <label className="label mt-6">Package name</label>
+            <input className="input" name="name" required />
+            <label className="label mt-4">Description</label>
+            <input className="input" name="description" />
+            <div className="mt-4 grid grid-cols-2 gap-3">
+              <div>
+                <label className="label">Duration days</label>
+                <input
+                  className="input"
+                  name="durationDays"
+                  type="number"
+                  min="1"
+                  defaultValue="30"
+                  required
+                />
+              </div>
+              <div>
+                <label className="label">Connections</label>
+                <input
+                  className="input"
+                  name="maxConnections"
+                  type="number"
+                  min="1"
+                  defaultValue="1"
+                  required
+                />
+              </div>
+              <div>
+                <label className="label">Device limit</label>
+                <input
+                  className="input"
+                  name="deviceLimit"
+                  type="number"
+                  min="1"
+                  defaultValue="1"
+                  required
+                />
+              </div>
+              <div>
+                <label className="label">Price</label>
+                <input
+                  className="input"
+                  name="price"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  defaultValue="0"
+                  required
+                />
+              </div>
+            </div>
+            <label className="label mt-4">Currency</label>
+            <input
+              className="input"
+              name="currency"
+              defaultValue="USD"
+              minLength={3}
+              maxLength={3}
+              required
+            />
+            <label className="label mt-4">Channels</label>
+            <div className="max-h-52 space-y-2 overflow-y-auto rounded-lg border border-line p-3">
+              {channels.map((channel) => (
+                <label
+                  key={channel.id}
+                  className="flex items-center gap-3 text-sm"
+                >
+                  <input
+                    type="checkbox"
+                    name="channelIds"
+                    value={channel.id}
+                    className="accent-emerald-400"
+                  />
+                  {channel.number} · {channel.name}
+                </label>
+              ))}
+            </div>
+          </>
+        )}
+        {kind === "subscription" && (
+          <>
+            <label className="label mt-6">Customer</label>
+            <select className="input" name="customerId" required>
+              <option value="">Choose customer</option>
+              {customers.map((customer) => (
+                <option key={customer.id} value={customer.id}>
+                  {customer.name}
+                </option>
+              ))}
+            </select>
+            <label className="label mt-4">Package</label>
+            <select className="input" name="packageId" required>
+              <option value="">Choose package</option>
+              {packages.map((plan) => (
+                <option key={plan.id} value={plan.id}>
+                  {plan.name} · {plan.durationDays} days
+                </option>
+              ))}
+            </select>
+          </>
+        )}
+        {error && <p className="mt-4 text-sm text-danger">{error}</p>}
+        <button className="btn-primary mt-6 w-full" disabled={busy}>
+          {busy ? (
+            <RefreshCw className="h-4 w-4 animate-spin" />
+          ) : (
+            <Plus className="h-4 w-4" />
+          )}
+          Create {kind}
+        </button>
+      </form>
+    </div>
+  );
+}
+function MediaPanel({
+  vod,
+  recordings,
+  open,
+}: {
+  vod: any[];
+  recordings: any[];
+  open: (kind: "vod" | "recording") => void;
+}) {
+  return (
+    <section className="card mt-6 p-5">
+      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[.18em] text-brand">
+            Phase 4
+          </p>
+          <h2 className="mt-1 font-semibold">Media and distribution</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            VOD processing, catch-up recording, edge-ready delivery, and
+            subscriber PWA
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <a className="btn" href="/player/" target="_blank" rel="noreferrer">
+            <Play className="h-4 w-4" />
+            Open player
+          </a>
+          {canOperate() && (
+            <>
+              <button className="btn" onClick={() => open("vod")}>
+                <Plus className="h-4 w-4" />
+                Register VOD
+              </button>
+              <button className="btn-primary" onClick={() => open("recording")}>
+                <Plus className="h-4 w-4" />
+                Schedule recording
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+      <div className="mt-5 grid gap-4 sm:grid-cols-3">
+        <Metric
+          label="VOD ready"
+          value={vod.filter((item) => item.status === "READY").length}
+          icon={Film}
+          color="text-brand"
+        />
+        <Metric
+          label="VOD processing"
+          value={
+            vod.filter((item) =>
+              ["REGISTERED", "PROCESSING"].includes(item.status),
+            ).length
+          }
+          icon={RefreshCw}
+          color="text-warning"
+        />
+        <Metric
+          label="Catch-up ready"
+          value={recordings.filter((item) => item.status === "READY").length}
+          icon={Clock3}
+        />
+      </div>
+      <div className="mt-5 grid gap-3 lg:grid-cols-2">
+        {vod.slice(0, 4).map((item) => (
+          <div
+            key={item.id}
+            className="flex items-center justify-between rounded-xl border border-line bg-ink/40 p-3"
+          >
+            <div>
+              <strong className="text-sm">{item.title}</strong>
+              <span className="block text-xs text-slate-500">
+                {item.kind} · {item.status}
+              </span>
+            </div>
+            <span
+              className={`h-2 w-2 rounded-full ${item.status === "READY" ? "bg-brand" : item.status === "FAILED" ? "bg-danger" : "bg-warning"}`}
+            />
+          </div>
+        ))}
+        {recordings.slice(0, 4).map((item) => (
+          <div
+            key={item.id}
+            className="flex items-center justify-between rounded-xl border border-line bg-ink/40 p-3"
+          >
+            <div>
+              <strong className="text-sm">
+                {item.title || item.channel.name}
+              </strong>
+              <span className="block text-xs text-slate-500">
+                {item.channel.name} · {item.status}
+              </span>
+            </div>
+            <span
+              className={`h-2 w-2 rounded-full ${item.status === "READY" ? "bg-brand" : item.status === "FAILED" ? "bg-danger" : "bg-warning"}`}
+            />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+function MediaModal({
+  kind,
+  channels,
+  packages,
+  close,
+  done,
+}: {
+  kind: "vod" | "recording";
+  channels: Channel[];
+  packages: ChannelPackage[];
+  close: () => void;
+  done: () => void;
+}) {
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    const data = new FormData(event.currentTarget);
+    try {
+      if (kind === "vod")
+        await api.createVod({
+          title: data.get("title"),
+          kind: data.get("kind"),
+          path: data.get("path"),
+          description: data.get("description") || undefined,
+          posterUrl: data.get("posterUrl") || undefined,
+          packageIds: data.getAll("packageIds"),
+        });
+      else
+        await api.scheduleRecording({
+          channelId: data.get("channelId"),
+          title: data.get("title"),
+          startsAt: new Date(String(data.get("startsAt"))).toISOString(),
+          endsAt: new Date(String(data.get("endsAt"))).toISOString(),
+          retentionDays: Number(data.get("retentionDays")),
+        });
+      done();
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-sm">
+      <form
+        onSubmit={submit}
+        className="card max-h-[90vh] w-full max-w-xl overflow-y-auto p-6"
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="text-xl font-bold">
+            {kind === "vod" ? "Register VOD" : "Schedule catch-up"}
+          </h2>
+          <button type="button" className="btn h-9 w-9 p-0" onClick={close}>
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <label className="label mt-6">Title</label>
+        <input name="title" className="input" required />
+        {kind === "vod" ? (
+          <>
+            <label className="label mt-4">Media type</label>
+            <select name="kind" className="input">
+              <option>MOVIE</option>
+              <option>EPISODE</option>
+              <option>SERIES</option>
+              <option>SEASON</option>
+            </select>
+            <label className="label mt-4">Import path</label>
+            <input
+              name="path"
+              className="input"
+              placeholder="authorized/movie.mp4"
+              required
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              Path must be inside the worker VOD import volume.
+            </p>
+            <label className="label mt-4">Description</label>
+            <input name="description" className="input" />
+            <label className="label mt-4">Poster URL</label>
+            <input name="posterUrl" className="input" />
+            <label className="label mt-4">Packages</label>
+            <div className="space-y-2 rounded-lg border border-line p-3">
+              {packages.map((plan) => (
+                <label key={plan.id} className="flex gap-3 text-sm">
+                  <input type="checkbox" name="packageIds" value={plan.id} />
+                  {plan.name}
+                </label>
+              ))}
+            </div>
+          </>
+        ) : (
+          <>
+            <label className="label mt-4">Channel</label>
+            <select name="channelId" className="input" required>
+              {channels.map((channel) => (
+                <option key={channel.id} value={channel.id}>
+                  {channel.number} · {channel.name}
+                </option>
+              ))}
+            </select>
+            <div className="mt-4 grid grid-cols-2 gap-3">
+              <div>
+                <label className="label">Starts</label>
+                <input
+                  name="startsAt"
+                  type="datetime-local"
+                  className="input"
+                  required
+                />
+              </div>
+              <div>
+                <label className="label">Ends</label>
+                <input
+                  name="endsAt"
+                  type="datetime-local"
+                  className="input"
+                  required
+                />
+              </div>
+            </div>
+            <label className="label mt-4">Retention days</label>
+            <input
+              name="retentionDays"
+              type="number"
+              min="1"
+              max="365"
+              defaultValue="7"
+              className="input"
+              required
+            />
+          </>
+        )}
+        {error && <p className="mt-4 text-sm text-danger">{error}</p>}
+        <button className="btn-primary mt-6 w-full" disabled={busy}>
+          {busy ? (
+            <RefreshCw className="h-4 w-4 animate-spin" />
+          ) : (
+            <Plus className="h-4 w-4" />
+          )}
+          {kind === "vod" ? "Queue processing" : "Schedule recording"}
+        </button>
+      </form>
+    </div>
+  );
+}
+function ServerHealth({ server }: { server: any }) {
+  const free = server.storageFreeBytes
+    ? `${(Number(server.storageFreeBytes) / 1073741824).toFixed(1)} GiB`
+    : "—";
+  return (
+    <div className="rounded-xl border border-line bg-ink/40 p-4">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <span className="grid h-9 w-9 place-items-center rounded-lg bg-brand/10 text-brand">
+            <Server className="h-4 w-4" />
+          </span>
+          <div>
+            <strong className="block text-sm">{server.name}</strong>
+            <span className="text-xs text-slate-500">{server.hostname}</span>
+          </div>
+        </div>
+        <StatusPill
+          status={server.status === "ONLINE" ? "ONLINE" : "OFFLINE"}
+        />
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-3 text-sm lg:grid-cols-4">
+        <Resource
+          icon={Activity}
+          label="CPU"
+          value={`${(server.cpuPercent || 0).toFixed(1)}%`}
+          percent={server.cpuPercent || 0}
+        />
+        <Resource
+          icon={HardDrive}
+          label="RAM"
+          value={`${(server.memoryPercent || 0).toFixed(1)}%`}
+          percent={server.memoryPercent || 0}
+        />
+        <Resource icon={Database} label="Free" value={free} />
+        <Resource
+          icon={Network}
+          label="Network"
+          value={`${((server.networkRxMbps || 0) + (server.networkTxMbps || 0)).toFixed(1)} Mb/s`}
+        />
+      </div>
+    </div>
+  );
+}
+function Resource({
+  icon: Icon,
+  label,
+  value,
+  percent,
+}: {
+  icon: any;
+  label: string;
+  value: string;
+  percent?: number;
+}) {
+  return (
+    <div>
+      <div className="flex items-center gap-2 text-xs text-slate-500">
+        <Icon className="h-3.5 w-3.5" />
+        {label}
+      </div>
+      <strong className="mt-1 block text-sm">{value}</strong>
+      {percent != null && (
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-line">
+          <div
+            className={`h-full rounded-full ${percent > 90 ? "bg-danger" : percent > 75 ? "bg-warning" : "bg-brand"}`}
+            style={{ width: `${Math.min(100, percent)}%` }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+function Metric({
+  label,
+  value,
+  icon: Icon,
+  color = "text-slate-300",
+}: {
+  label: string;
+  value: any;
+  icon: any;
+  color?: string;
+}) {
+  return (
+    <div className="card p-5">
+      <div className="flex items-center justify-between">
+        <span className="text-sm text-slate-500">{label}</span>
+        <Icon className={`h-5 w-5 ${color}`} />
+      </div>
+      <strong className="mt-4 block text-3xl">{value}</strong>
+    </div>
+  );
+}
+function Preview({
+  channel,
+  close,
+  action,
+}: {
+  channel: Channel;
+  close: () => void;
+  action: (id: string, a: any) => void;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-sm"
+      onMouseDown={close}
+    >
+      <div
+        className="card w-full max-w-4xl overflow-hidden"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between p-5">
+          <div>
+            <div className="flex items-center gap-3">
+              <h2 className="text-xl font-bold">
+                {channel.number} · {channel.name}
+              </h2>
+              <StatusPill status={channel.status} />
+            </div>
+            <p className="mt-1 text-sm text-slate-500">
+              {channel.statusMessage}
+            </p>
+          </div>
+          <button onClick={close} className="btn h-10 w-10 p-0">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <VideoPlayer channelId={channel.id} />
+        <div className="flex justify-end gap-2 p-4">
+          <button className="btn" onClick={() => action(channel.id, "stop")}>
+            <Square className="h-3.5 w-3.5" />
+            Stop
+          </button>
+          <button
+            className="btn-primary"
+            onClick={() => action(channel.id, "restart")}
+          >
+            <RefreshCw className="h-4 w-4" />
+            Restart
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+function CreateModal({
+  kind,
+  sources,
+  profiles,
+  close,
+  done,
+}: {
+  kind: "channel" | "source";
+  sources: Source[];
+  profiles: Profile[];
+  close: () => void;
+  done: () => void;
+}) {
+  const [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    const d = new FormData(e.currentTarget);
+    try {
+      if (kind === "source")
+        await api.createSource({
+          name: d.get("name"),
+          url: d.get("url"),
+          protocol: d.get("protocol"),
+        });
+      else {
+        const sourceIds = Array.from(
+          new Set(
+            [d.get("sourceId"), d.get("backupSourceId")].filter(
+              (value): value is string =>
+                typeof value === "string" && value.length > 0,
+            ),
+          ),
+        );
+        await api.createChannel({
+          name: d.get("name"),
+          number: Number(d.get("number")),
+          profileId: d.get("profileId"),
+          sourceIds,
+          outputProtocol: d.get("outputProtocol"),
+          outputUrl: String(d.get("outputUrl") || "").trim() || undefined,
+          failoverEnabled: true,
+          failoverAfterSec: 20,
+          failoverCooldownSec: 120,
+          autoReturnPrimary: d.get("autoReturnPrimary") === "on",
+          primaryRecoverySec: 60,
+          freezeDetection: d.get("freezeDetection") === "on",
+          silenceDetection: d.get("silenceDetection") === "on",
+        });
+      }
+      done();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-sm">
+      <form
+        onSubmit={submit}
+        className="card max-h-[90vh] w-full max-w-lg overflow-y-auto p-6"
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="text-xl font-bold">Add {kind}</h2>
+          <button type="button" onClick={close} className="btn h-9 w-9 p-0">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <label className="label mt-6">Name</label>
+        <input name="name" className="input" required minLength={2} />
+        {kind === "source" ? (
+          <>
+            <label className="label mt-4">Protocol</label>
+            <select name="protocol" className="input">
+              <option>UDP</option>
+              <option>RTP</option>
+              <option>SRT</option>
+              <option>RTSP</option>
+              <option>RTMP</option>
+              <option>HTTP</option>
+              <option>HTTPS</option>
+              <option>HLS</option>
+            </select>
+            <label className="label mt-4">Authorized source URL</label>
+            <input
+              name="url"
+              className="input"
+              placeholder="udp://239.10.10.10:5000"
+              required
+            />
+          </>
+        ) : (
+          <>
+            <label className="label mt-4">Channel number</label>
+            <input
+              name="number"
+              type="number"
+              min="1"
+              className="input"
+              required
+            />
+            <label className="label mt-4">Primary source</label>
+            <select name="sourceId" className="input" required>
+              <option value="">Choose a source</option>
+              {sources.map((s) => (
+                <option value={s.id} key={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+            <label className="label mt-4">Backup source</label>
+            <select name="backupSourceId" className="input">
+              <option value="">No backup</option>
+              {sources.map((s) => (
+                <option value={s.id} key={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+            <label className="mt-4 flex items-center gap-3 text-sm text-slate-300">
+              <input
+                name="autoReturnPrimary"
+                type="checkbox"
+                className="h-4 w-4 accent-emerald-400"
+              />
+              Return to primary after 60 seconds of stable recovery
+            </label>
+            <label className="label mt-4">Stream profile</label>
+            <select name="profileId" className="input" required>
+              <option value="">Choose a profile</option>
+              {profiles.map((p) => (
+                <option value={p.id} key={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <label className="label mt-4">Distribution output</label>
+            <select name="outputProtocol" className="input" defaultValue="HLS">
+              <option value="HLS">HLS only</option>
+              <option value="UDP">HLS + UDP MPEG-TS</option>
+              <option value="SRT">HLS + SRT MPEG-TS</option>
+            </select>
+            <label className="label mt-4">UDP/SRT destination URL</label>
+            <input
+              name="outputUrl"
+              className="input"
+              placeholder="udp://239.20.20.20:5000 or srt://host:9000"
+            />
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <label className="flex items-center gap-3 text-sm text-slate-300">
+                <input name="freezeDetection" type="checkbox" />
+                Detect frozen video
+              </label>
+              <label className="flex items-center gap-3 text-sm text-slate-300">
+                <input name="silenceDetection" type="checkbox" />
+                Detect audio silence
+              </label>
+            </div>
+          </>
+        )}
+        {error && <p className="mt-4 text-sm text-danger">{error}</p>}
+        <button
+          className="btn-primary mt-6 w-full"
+          disabled={
+            busy ||
+            (kind === "channel" && (!sources.length || !profiles.length))
+          }
+        >
+          {busy ? (
+            <RefreshCw className="h-4 w-4 animate-spin" />
+          ) : (
+            <Plus className="h-4 w-4" />
+          )}
+          Create {kind}
+        </button>
+      </form>
+    </div>
+  );
+}
+export function App() {
+  const [authenticated, setAuthenticated] = useState(!!getToken());
+  useEffect(() => {
+    const off = () => setAuthenticated(false);
+    addEventListener("tayo:logout", off);
+    return () => removeEventListener("tayo:logout", off);
+  }, []);
+  return authenticated ? (
+    <Dashboard />
+  ) : (
+    <Login onLogin={() => setAuthenticated(true)} />
+  );
+}

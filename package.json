@@ -1,0 +1,24 @@
+{
+  "name": "tayo-iptv-headend",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "build": "npm run build -w @tayo/common && npm run build -w @tayo/api && npm run build -w @tayo/worker && npm run build -w @tayo/web && npm run build -w @tayo/player",
+    "dev": "concurrently -n api,worker,web -c blue,magenta,green \"npm run dev -w @tayo/api\" \"npm run dev -w @tayo/worker\" \"npm run dev -w @tayo/web\"",
+    "test": "npm run test -w @tayo/api && npm run test -w @tayo/worker",
+    "prisma:generate": "prisma generate --schema prisma/schema.prisma",
+    "prisma:migrate": "prisma migrate deploy --schema prisma/schema.prisma",
+    "prisma:seed": "tsx prisma/seed.ts"
+  },
+  "devDependencies": {
+    "@prisma/client": "6.19.0",
+    "concurrently": "9.2.1",
+    "prisma": "6.19.0",
+    "tsx": "4.20.6",
+    "typescript": "5.9.3"
+  },
+  "engines": { "node": ">=22 <26" },
+  "overrides": { "ws": "8.23.1", "engine.io-client": { "ws": "8.23.1" } },
+  "prisma": { "seed": "tsx prisma/seed.ts" }
+}

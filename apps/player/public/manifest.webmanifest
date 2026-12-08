@@ -1,0 +1,16 @@
+{
+  "name": "TAYO IPTV Player",
+  "short_name": "TAYO",
+  "start_url": "/player/",
+  "display": "standalone",
+  "background_color": "#08111f",
+  "theme_color": "#1de9b6",
+  "icons": [
+    {
+      "src": "/player/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

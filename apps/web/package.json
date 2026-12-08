@@ -1,0 +1,6 @@
+{
+  "name":"@tayo/web","version":"0.1.0","private":true,"type":"module",
+  "scripts":{"dev":"vite --host 0.0.0.0","build":"tsc -b && vite build","preview":"vite preview --host 0.0.0.0"},
+  "dependencies":{"@vitejs/plugin-react":"5.1.1","hls.js":"1.6.15","lucide-react":"0.555.0","react":"19.2.1","react-dom":"19.2.1","socket.io-client":"4.8.4"},
+  "devDependencies":{"@types/react":"19.2.7","@types/react-dom":"19.2.3","autoprefixer":"10.4.22","postcss":"8.5.34","tailwindcss":"3.4.18","typescript":"5.9.3","vite":"7.3.8"}
+}

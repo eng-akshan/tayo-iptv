@@ -1,0 +1,603 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleName {
+  ADMIN
+  OPERATOR
+  VIEWER
+}
+
+enum SourceProtocol {
+  UDP
+  RTP
+  SRT
+  RTSP
+  RTMP
+  HTTP
+  HTTPS
+  HLS
+  MPEG_TS
+}
+
+enum DesiredState {
+  STOPPED
+  RUNNING
+}
+
+enum ChannelStatus {
+  OFFLINE
+  STARTING
+  ONLINE
+  WARNING
+  STOPPING
+  ERROR
+}
+
+enum OutputProtocol {
+  HLS
+  UDP
+  SRT
+}
+
+enum EventSeverity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+enum SessionStatus {
+  STARTING
+  RUNNING
+  STOPPED
+  FAILED
+}
+
+model User {
+  id               String         @id @default(uuid())
+  email            String         @unique
+  passwordHash     String
+  displayName      String
+  enabled          Boolean        @default(true)
+  mfaSecret        String?
+  mfaPendingSecret String?
+  mfaEnabledAt     DateTime?
+  roles            UserRole[]
+  refreshTokens    RefreshToken[]
+  auditLogs        AuditLog[]
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+}
+
+model Role {
+  id          String           @id @default(uuid())
+  name        RoleName         @unique
+  users       UserRole[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  id    String           @id @default(uuid())
+  key   String           @unique
+  roles RolePermission[]
+}
+
+model UserRole {
+  userId String
+  roleId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model RefreshToken {
+  id           String    @id @default(uuid())
+  userId       String
+  tokenHash    String    @unique
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  replacedById String?
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, expiresAt])
+}
+
+model Server {
+  id                  String             @id @default(uuid())
+  name                String             @unique
+  hostname            String
+  apiUrl              String?
+  role                String             @default("WORKER")
+  region              String?
+  publicBaseUrl       String?
+  edgeOriginUrl       String?
+  sharedSecretHash    String?
+  drainMode           Boolean            @default(false)
+  enabled             Boolean            @default(true)
+  cpuPercent          Float?
+  memoryPercent       Float?
+  storageFreeBytes    BigInt?
+  networkCapacityMbps Int?
+  networkRxMbps       Float?
+  networkTxMbps       Float?
+  activeChannels      Int                @default(0)
+  status              String             @default("OFFLINE")
+  lastHeartbeatAt     DateTime?
+  interfaces          NetworkInterface[]
+  channels            Channel[]
+  metrics             ServerMetric[]
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+}
+
+model ServerMetric {
+  id               BigInt   @id @default(autoincrement())
+  serverId         String
+  cpuPercent       Float
+  memoryPercent    Float
+  storageFreeBytes BigInt
+  networkRxMbps    Float
+  networkTxMbps    Float
+  collectedAt      DateTime @default(now())
+  server           Server   @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@index([serverId, collectedAt])
+}
+
+model NetworkInterface {
+  id        String  @id @default(uuid())
+  serverId  String
+  name      String
+  address   String
+  multicast Boolean @default(false)
+  server    Server  @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@unique([serverId, name])
+}
+
+model InputSource {
+  id                  String          @id @default(uuid())
+  name                String          @unique
+  url                 String
+  protocol            SourceProtocol
+  networkInterface    String?
+  connectionTimeoutMs Int             @default(10000)
+  retryIntervalMs     Int             @default(5000)
+  enabled             Boolean         @default(true)
+  channelLinks        ChannelSource[]
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+}
+
+model ChannelCategory {
+  id        String    @id @default(uuid())
+  name      String    @unique
+  channels  Channel[]
+  createdAt DateTime  @default(now())
+}
+
+model StreamProfile {
+  id               String    @id @default(uuid())
+  name             String    @unique
+  copyVideo        Boolean   @default(true)
+  copyAudio        Boolean   @default(true)
+  videoCodec       String    @default("copy")
+  audioCodec       String    @default("copy")
+  videoBitrateKbps Int?
+  audioBitrateKbps Int?
+  width            Int?
+  height           Int?
+  fps              Int?
+  segmentSeconds   Int       @default(4)
+  playlistSize     Int       @default(6)
+  extraInputArgs   Json?
+  extraOutputArgs  Json?
+  channels         Channel[]
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+}
+
+model Channel {
+  id                  String            @id @default(uuid())
+  name                String
+  number              Int               @unique
+  logoUrl             String?
+  epgId               String?           @unique
+  categoryId          String?
+  profileId           String
+  serverId            String?
+  outputProtocol      OutputProtocol    @default(HLS)
+  outputUrl           String?
+  desiredState        DesiredState      @default(STOPPED)
+  status              ChannelStatus     @default(OFFLINE)
+  statusMessage       String?
+  lastPacketAt        DateTime?
+  lastStartedAt       DateTime?
+  activeSourceId      String?
+  failoverEnabled     Boolean           @default(true)
+  failoverAfterSec    Int               @default(20)
+  failoverCooldownSec Int               @default(120)
+  autoReturnPrimary   Boolean           @default(false)
+  primaryRecoverySec  Int               @default(60)
+  freezeDetection     Boolean           @default(false)
+  silenceDetection    Boolean           @default(false)
+  category            ChannelCategory?  @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  profile             StreamProfile     @relation(fields: [profileId], references: [id])
+  server              Server?           @relation(fields: [serverId], references: [id], onDelete: SetNull)
+  sources             ChannelSource[]
+  sessions            StreamSession[]
+  metrics             StreamMetric[]
+  events              StreamEvent[]
+  failovers           FailoverEvent[]
+  packageLinks        PackageChannel[]
+  playbackSessions    PlaybackSession[]
+  epgPrograms         EpgProgram[]
+  recordings          Recording[]
+  alerts              Alert[]
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  @@index([status])
+  @@index([categoryId])
+}
+
+model ChannelSource {
+  channelId String
+  sourceId  String
+  priority  Int         @default(0)
+  enabled   Boolean     @default(true)
+  channel   Channel     @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  source    InputSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+
+  @@id([channelId, sourceId])
+  @@unique([channelId, priority])
+}
+
+model StreamSession {
+  id        String        @id @default(uuid())
+  channelId String
+  workerId  String
+  pid       Int?
+  status    SessionStatus
+  startedAt DateTime      @default(now())
+  endedAt   DateTime?
+  exitCode  Int?
+  error     String?
+  channel   Channel       @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@index([channelId, startedAt])
+}
+
+model StreamMetric {
+  id                 BigInt   @id @default(autoincrement())
+  channelId          String
+  bitrateKbps        Float?
+  fps                Float?
+  speed              Float?
+  playlistAgeSeconds Float?
+  segmentCount       Int?
+  continuityErrors   Int?
+  hasAudio           Boolean?
+  hasVideo           Boolean?
+  frozen             Boolean?
+  silent             Boolean?
+  healthy            Boolean
+  collectedAt        DateTime @default(now())
+  channel            Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@index([channelId, collectedAt])
+}
+
+model StreamEvent {
+  id        String        @id @default(uuid())
+  channelId String
+  severity  EventSeverity
+  type      String
+  message   String
+  details   Json?
+  createdAt DateTime      @default(now())
+  channel   Channel       @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@index([channelId, createdAt])
+}
+
+model FailoverEvent {
+  id           String    @id @default(uuid())
+  channelId    String
+  fromSourceId String?
+  toSourceId   String
+  reason       String
+  automatic    Boolean   @default(true)
+  recoveredAt  DateTime?
+  createdAt    DateTime  @default(now())
+  channel      Channel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
+}
+
+model Customer {
+  id               String               @id @default(uuid())
+  email            String?              @unique
+  username         String?              @unique
+  passwordHash     String?
+  name             String
+  enabled          Boolean              @default(true)
+  status           String               @default("ACTIVE")
+  lastLoginAt      DateTime?
+  devices          Device[]
+  subscriptions    Subscription[]
+  playbackSessions PlaybackSession[]
+  credentials      PlaybackCredential[]
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+}
+
+model Device {
+  id                  String            @id @default(uuid())
+  customerId          String
+  name                String
+  type                String
+  tokenHash           String?           @unique
+  activationCodeHash  String?           @unique
+  activationExpiresAt DateTime?
+  activatedAt         DateTime?
+  lastSeenAt          DateTime?
+  revokedAt           DateTime?
+  customer            Customer          @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  playbackSessions    PlaybackSession[]
+  createdAt           DateTime          @default(now())
+}
+
+model Package {
+  id             String           @id @default(uuid())
+  name           String           @unique
+  description    String?
+  enabled        Boolean          @default(true)
+  durationDays   Int              @default(30)
+  maxConnections Int              @default(1)
+  deviceLimit    Int              @default(1)
+  price          Decimal          @default(0) @db.Decimal(12, 2)
+  currency       String           @default("USD")
+  channels       PackageChannel[]
+  vodItems       PackageVod[]
+  subscriptions  Subscription[]
+  createdAt      DateTime         @default(now())
+}
+
+model PackageChannel {
+  packageId String
+  channelId String
+  package   Package @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  channel   Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@id([packageId, channelId])
+}
+
+model Subscription {
+  id                     String    @id @default(uuid())
+  customerId             String
+  packageId              String
+  startsAt               DateTime
+  expiresAt              DateTime
+  status                 String    @default("ACTIVE")
+  maxConnectionsOverride Int?
+  deviceLimitOverride    Int?
+  autoRenew              Boolean   @default(false)
+  suspendedAt            DateTime?
+  customer               Customer  @relation(fields: [customerId], references: [id])
+  package                Package   @relation(fields: [packageId], references: [id])
+  payments               Payment[]
+  createdAt              DateTime  @default(now())
+
+  @@index([customerId, expiresAt])
+}
+
+model Payment {
+  id             String       @id @default(uuid())
+  subscriptionId String
+  provider       String
+  externalId     String?
+  idempotencyKey String?      @unique
+  amount         Decimal      @db.Decimal(12, 2)
+  currency       String       @default("USD")
+  status         String
+  failureReason  String?
+  metadata       Json?
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id])
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @default(now()) @updatedAt
+
+  @@index([provider, externalId])
+}
+
+model PlaybackSession {
+  id         String    @id @default(uuid())
+  customerId String
+  deviceId   String?
+  channelId  String
+  ipAddress  String
+  sessionKey String?   @unique
+  startedAt  DateTime  @default(now())
+  updatedAt  DateTime  @default(now()) @updatedAt
+  endedAt    DateTime?
+  customer   Customer  @relation(fields: [customerId], references: [id])
+  device     Device?   @relation(fields: [deviceId], references: [id])
+  channel    Channel   @relation(fields: [channelId], references: [id])
+
+  @@index([customerId, endedAt])
+}
+
+model PlaybackCredential {
+  id         String    @id @default(uuid())
+  customerId String
+  tokenHash  String    @unique
+  label      String
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  lastUsedAt DateTime?
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  createdAt  DateTime  @default(now())
+
+  @@index([customerId, expiresAt])
+}
+
+model VodItem {
+  id              String       @id @default(uuid())
+  title           String
+  slug            String?      @unique
+  kind            String
+  description     String?
+  path            String
+  manifestPath    String?
+  posterUrl       String?
+  backdropUrl     String?
+  status          String       @default("REGISTERED")
+  durationSeconds Int?
+  sizeBytes       BigInt?
+  parentId        String?
+  seasonNumber    Int?
+  episodeNumber   Int?
+  metadata        Json?
+  publishedAt     DateTime?
+  parent          VodItem?     @relation("VodHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children        VodItem[]    @relation("VodHierarchy")
+  packageLinks    PackageVod[]
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @default(now()) @updatedAt
+
+  @@index([kind, status])
+  @@index([parentId])
+}
+
+model PackageVod {
+  packageId String
+  vodItemId String
+  package   Package @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  vodItem   VodItem @relation(fields: [vodItemId], references: [id], onDelete: Cascade)
+
+  @@id([packageId, vodItemId])
+}
+
+model EpgProgram {
+  id          String   @id @default(uuid())
+  channelId   String
+  title       String
+  description String?
+  startsAt    DateTime
+  endsAt      DateTime
+  channel     Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@unique([channelId, startsAt])
+  @@index([startsAt, endsAt])
+}
+
+model EpgImport {
+  id            String    @id @default(uuid())
+  sourceName    String
+  status        String
+  programsRead  Int       @default(0)
+  programsSaved Int       @default(0)
+  error         String?
+  startedAt     DateTime  @default(now())
+  completedAt   DateTime?
+}
+
+model Recording {
+  id                 String    @id @default(uuid())
+  channelId          String
+  path               String
+  title              String?
+  status             String    @default("SCHEDULED")
+  manifestPath       String?
+  retentionExpiresAt DateTime?
+  error              String?
+  startsAt           DateTime
+  endsAt             DateTime?
+  sizeBytes          BigInt?
+  channel            Channel   @relation(fields: [channelId], references: [id])
+  createdAt          DateTime  @default(now())
+}
+
+model MediaJob {
+  id          String    @id @default(uuid())
+  type        String
+  entityId    String
+  status      String
+  progress    Int       @default(0)
+  error       String?
+  startedAt   DateTime  @default(now())
+  completedAt DateTime?
+
+  @@index([type, entityId, startedAt])
+}
+
+model Alert {
+  id             String        @id @default(uuid())
+  channelId      String?
+  type           String
+  severity       EventSeverity
+  message        String
+  dedupeKey      String
+  acknowledgedAt DateTime?
+  recoveredAt    DateTime?
+  channel        Channel?      @relation(fields: [channelId], references: [id])
+  createdAt      DateTime      @default(now())
+
+  @@index([dedupeKey, recoveredAt])
+}
+
+model NotificationSetting {
+  id              String   @id @default(uuid())
+  channel         String
+  enabled         Boolean  @default(false)
+  config          Json
+  cooldownSeconds Int      @default(300)
+  updatedAt       DateTime @updatedAt
+
+  @@unique([channel])
+}
+
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  userId     String?
+  action     String
+  entityType String
+  entityId   String?
+  ipAddress  String?
+  details    Json?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+}
+
+model BackupJob {
+  id          String    @id @default(uuid())
+  status      String
+  path        String?
+  checksum    String?
+  startedAt   DateTime  @default(now())
+  completedAt DateTime?
+  error       String?
+}
+
+model SystemSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}

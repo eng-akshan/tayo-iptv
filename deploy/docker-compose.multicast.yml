@@ -1,0 +1,17 @@
+# Linux-only override. Host networking is required on many multicast deployments.
+# Because host mode cannot resolve Compose service names, set DATABASE_URL and REDIS_URL
+# to management-network addresses reachable from the host before enabling this file.
+services:
+  postgres:
+    ports: ["127.0.0.1:5432:5432"]
+  redis:
+    ports: ["127.0.0.1:6379:6379"]
+  mediamtx:
+    ports: ["127.0.0.1:8554:8554"]
+  worker:
+    network_mode: host
+    networks: !reset []
+    environment:
+      DATABASE_URL: "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@127.0.0.1:5432/${POSTGRES_DB}?schema=public"
+      REDIS_URL: "redis://:${REDIS_PASSWORD}@127.0.0.1:6379"
+      MEDIAMTX_RTSP_BASE: "rtsp://127.0.0.1:8554"
