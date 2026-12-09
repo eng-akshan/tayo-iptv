@@ -171,6 +171,7 @@ export class MediaController {
           name: true,
           logoUrl: true,
           status: true,
+          category: { select: { name: true } },
         },
         orderBy: { number: "asc" },
       }),
