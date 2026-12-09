@@ -1,11 +1,20 @@
 import { InputSource, SourceProtocol } from "@prisma/client";
 import { spawn } from "child_process";
-import { statSync, writeFileSync } from "fs";
+import { readFileSync, statSync, writeFileSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
 
 const RESOLVED_HOSTS = ["googlevideo.com", "youtube.com"];
 let materializedCookiesFile: string | undefined;
+
+function writableCookiesFile(contents: Buffer) {
+  materializedCookiesFile ||= join(
+    tmpdir(),
+    `tayo-youtube-cookies-${process.pid}.txt`,
+  );
+  writeFileSync(materializedCookiesFile, contents, { mode: 0o600 });
+  return materializedCookiesFile;
+}
 
 function usableCookiesFile() {
   const configuredFile =
@@ -14,23 +23,18 @@ function usableCookiesFile() {
   if (configuredFile) {
     try {
       const stat = statSync(configuredFile);
-      if (stat.isFile() && stat.size > 0) return configuredFile;
+      if (stat.isFile() && stat.size > 0)
+        return writableCookiesFile(readFileSync(configuredFile));
     } catch {
       // Fall back to the Base64 configuration below.
     }
   }
   const encoded = process.env.YOUTUBE_COOKIES_BASE64?.trim();
   if (!encoded) return undefined;
-  if (materializedCookiesFile) return materializedCookiesFile;
   const contents = Buffer.from(encoded, "base64");
   if (!contents.length || contents.length > 1_048_576)
     throw new Error("YOUTUBE_COOKIES_BASE64 is empty or larger than 1 MiB");
-  materializedCookiesFile = join(
-    tmpdir(),
-    `tayo-youtube-cookies-${process.pid}.txt`,
-  );
-  writeFileSync(materializedCookiesFile, contents, { mode: 0o600 });
-  return materializedCookiesFile;
+  return writableCookiesFile(contents);
 }
 
 export function buildYouTubeResolverArgs(
