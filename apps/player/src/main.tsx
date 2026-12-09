@@ -52,15 +52,33 @@ function Player({ src, close }: { src: string; close: () => void }) {
 function Login({ ready }: { ready: (token: string) => void }) {
   const [username, setUsername] = useState(""),
     [password, setPassword] = useState(""),
+    [activationCode, setActivationCode] = useState(""),
+    [mode, setMode] = useState<"account" | "code">("account"),
+    [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   async function submit(event: FormEvent) {
     event.preventDefault();
+    setBusy(true);
+    setError("");
     try {
-      const data = await post("/customer-auth/login", { username, password });
+      let data;
+      if (mode === "code") {
+        const activated = await post("/device/activate", {
+          code: activationCode,
+        });
+        localStorage.setItem("tayo.device", activated.deviceToken);
+        data = await post("/customer-auth/device", {
+          deviceToken: activated.deviceToken,
+        });
+      } else {
+        data = await post("/customer-auth/login", { username, password });
+      }
       sessionStorage.setItem("tayo.playback", data.playbackToken);
       ready(data.playbackToken);
     } catch (error) {
       setError((error as Error).message);
+    } finally {
+      setBusy(false);
     }
   }
   return (
@@ -76,23 +94,48 @@ function Login({ ready }: { ready: (token: string) => void }) {
           </div>
         </div>
         <h1>Watch your channels.</h1>
-        <p>Sign in with your subscriber account.</p>
-        <label>Username</label>
-        <input
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
-          autoFocus
-          required
-        />
-        <label>Password</label>
-        <input
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          required
-        />
+        <p>Sign in with your account or an 8-digit TV activation code.</p>
+        <div className="login-tabs">
+          <button type="button" className={mode === "account" ? "active" : ""} onClick={() => setMode("account")}>Username</button>
+          <button type="button" className={mode === "code" ? "active" : ""} onClick={() => setMode("code")}>Activation code</button>
+        </div>
+        {mode === "account" ? (
+          <>
+            <label>Username</label>
+            <input
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              autoFocus
+              required
+            />
+            <label>Password</label>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+          </>
+        ) : (
+          <>
+            <label>8-digit activation code</label>
+            <input
+              className="activation-input"
+              value={activationCode}
+              onChange={(event) =>
+                setActivationCode(event.target.value.replace(/\D/g, "").slice(0, 8))
+              }
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="\d{8}"
+              placeholder="00000000"
+              autoFocus
+              required
+            />
+          </>
+        )}
         {error && <div className="error">{error}</div>}
-        <button type="submit">Sign in</button>
+        <button type="submit" disabled={busy}>{busy ? "Connecting…" : mode === "code" ? "Activate device" : "Sign in"}</button>
       </form>
     </main>
   );
@@ -105,6 +148,17 @@ function App() {
     [tab, setTab] = useState<Tab>("live"),
     [playing, setPlaying] = useState(""),
     [error, setError] = useState("");
+  useEffect(() => {
+    if (token) return;
+    const deviceToken = localStorage.getItem("tayo.device");
+    if (!deviceToken) return;
+    post("/customer-auth/device", { deviceToken })
+      .then((data) => {
+        sessionStorage.setItem("tayo.playback", data.playbackToken);
+        setToken(data.playbackToken);
+      })
+      .catch(() => localStorage.removeItem("tayo.device"));
+  }, [token]);
   useEffect(() => {
     if (!token) return;
     fetch(`/api/v1/player/catalog?token=${encodeURIComponent(token)}`)
@@ -140,6 +194,7 @@ function App() {
           className="logout"
           onClick={() => {
             sessionStorage.clear();
+            localStorage.removeItem("tayo.device");
             location.reload();
           }}
         >

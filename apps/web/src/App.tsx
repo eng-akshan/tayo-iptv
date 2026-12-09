@@ -1295,6 +1295,7 @@ function SubscriberAccessModal({
 }) {
   const [access, setAccess] = useState<PlaybackAccess | null>(null),
     [activation, setActivation] = useState(""),
+    [temporaryPassword, setTemporaryPassword] = useState(""),
     [notice, setNotice] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
@@ -1335,6 +1336,33 @@ function SubscriberAccessModal({
       setBusy(false);
     }
   }
+  async function resetPassword() {
+    if (
+      !window.confirm(
+        `Reset the password for ${customer.name}? Existing secure links will be revoked.`,
+      )
+    )
+      return;
+    const alphabet =
+      "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%";
+    const random = crypto.getRandomValues(new Uint32Array(18));
+    const password = Array.from(
+      random,
+      (value) => alphabet[value % alphabet.length],
+    ).join("");
+    setBusy(true);
+    setError("");
+    try {
+      await api.resetCustomerPassword(customer.id, password);
+      setTemporaryPassword(password);
+      setAccess(null);
+      setNotice("Password reset. Copy the new password now; it is shown only here.");
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   function downloadPlaylist() {
     if (!access) return;
     const link = document.createElement("a");
@@ -1364,7 +1392,7 @@ function SubscriberAccessModal({
           </button>
         </div>
 
-        <div className="mt-5 grid gap-3 sm:grid-cols-2">
+        <div className="mt-5 grid gap-3 sm:grid-cols-3">
           <button className="btn-primary" onClick={generate} disabled={busy}>
             {busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
             Generate secure links
@@ -1373,14 +1401,32 @@ function SubscriberAccessModal({
             <Radio className="h-4 w-4" />
             Activation code
           </button>
+          <button className="btn" onClick={() => void resetPassword()} disabled={busy}>
+            <RefreshCw className="h-4 w-4" />
+            Reset password
+          </button>
         </div>
 
         {notice && <p className="mt-4 rounded-lg border border-brand/30 bg-brand/10 p-3 text-sm text-brand">{notice}</p>}
         {error && <p className="mt-4 rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm text-danger">{error}</p>}
         {activation && (
           <div className="mt-4 rounded-xl border border-line p-4">
-            <span className="text-xs uppercase tracking-wider text-slate-500">Device activation code</span>
+            <span className="text-xs uppercase tracking-wider text-slate-500">8-digit device activation code</span>
             <strong className="mt-2 block font-mono text-2xl tracking-[.2em]">{activation}</strong>
+            <p className="mt-2 text-xs text-slate-500">Enter this code at /player within 15 minutes.</p>
+          </div>
+        )}
+
+        {temporaryPassword && (
+          <div className="mt-4 rounded-xl border border-warning/30 bg-warning/10 p-4">
+            <span className="text-xs uppercase tracking-wider text-warning">New temporary password · shown once</span>
+            <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <strong className="break-all font-mono text-lg">{temporaryPassword}</strong>
+              <button className="btn shrink-0" onClick={() => void copy(temporaryPassword, "Password")}>
+                <ClipboardCopy className="h-4 w-4" />
+                Copy password
+              </button>
+            </div>
           </div>
         )}
 

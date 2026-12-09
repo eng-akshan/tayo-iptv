@@ -202,6 +202,11 @@ export const api = {
       `/customers/${customerId}/devices/activation`,
       { method: "POST", body: JSON.stringify(data) },
     ),
+  resetCustomerPassword: (customerId: string, password: string) =>
+    request<{ ok: boolean }>(`/customers/${customerId}/password`, {
+      method: "PATCH",
+      body: JSON.stringify({ password }),
+    }),
   createPlaybackAccess: (customerId: string) =>
     request<PlaybackAccess>(`/customers/${customerId}/playback-access`, {
       method: "POST",

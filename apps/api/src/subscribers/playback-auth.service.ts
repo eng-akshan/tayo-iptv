@@ -19,6 +19,9 @@ export interface PlaybackIdentity {
   channelIds: string[];
   vodItemIds: string[];
 }
+export function generateActivationCode() {
+  return randomInt(10_000_000, 100_000_000).toString();
+}
 @Injectable()
 export class PlaybackAuthService {
   constructor(
@@ -165,9 +168,7 @@ export class PlaybackAuthService {
     );
     if (customer.devices.length >= limit)
       throw new ForbiddenException(`Device limit reached (${limit})`);
-    let code = "";
-    for (let i = 0; i < 8; i++)
-      code += "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[randomInt(32)];
+    const code = generateActivationCode();
     const activationCodeHash = this.hash(code);
     const device = await this.prisma.device.create({
       data: {
@@ -181,7 +182,7 @@ export class PlaybackAuthService {
     return { deviceId: device.id, activationCode: code, expiresIn: 900 };
   }
   async activateDevice(code: string) {
-    const activationCodeHash = this.hash(code.toUpperCase());
+    const activationCodeHash = this.hash(code);
     const device = await this.prisma.device.findUnique({
       where: { activationCodeHash },
       include: { customer: true },

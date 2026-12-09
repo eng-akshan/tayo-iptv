@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Post } from "@nestjs/common";
 import { RoleName } from "@prisma/client";
-import { IsIn, IsString, Length, MinLength } from "class-validator";
+import { IsIn, IsString, Matches, MinLength } from "class-validator";
 import { Public, Roles } from "../auth/auth.decorators";
 import { PlaybackAuthService } from "./playback-auth.service";
 import { Throttle } from "@nestjs/throttler";
@@ -11,7 +11,9 @@ class ActivationRequest {
   type!: string;
 }
 class CodeDto {
-  @IsString() @Length(8, 8) code!: string;
+  @IsString()
+  @Matches(/^\d{8}$/, { message: "code must contain exactly 8 digits" })
+  code!: string;
 }
 class DeviceTokenDto {
   @IsString() @MinLength(32) deviceToken!: string;

@@ -95,6 +95,39 @@ input {
   color: #06141b;
   font-weight: 800;
 }
+.login button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+.login-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0 0 20px;
+  padding: 5px;
+  border: 1px solid #203048;
+  border-radius: 12px;
+  background: #07111e;
+}
+.login-tabs button {
+  margin: 0;
+  padding: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #8291a8;
+}
+.login-tabs button.active {
+  border-color: #1de9b644;
+  background: #1de9b615;
+  color: #1de9b6;
+}
+.login .activation-input {
+  text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 25px;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+}
 .error {
   margin: 16px 0;
   padding: 12px;
