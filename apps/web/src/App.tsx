@@ -1,4 +1,11 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ChangeEvent,
+  FormEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   Activity,
@@ -1735,6 +1742,52 @@ function SettingsPanel({
   toggleTheme: () => void;
   runBackup: () => void;
 }) {
+  const [youtubeConfigured, setYoutubeConfigured] = useState(false);
+  const [youtubeUpdatedAt, setYoutubeUpdatedAt] = useState<string | null>(null);
+  const [youtubeBusy, setYoutubeBusy] = useState(false);
+  const [youtubeMessage, setYoutubeMessage] = useState("");
+
+  useEffect(() => {
+    if (!canAdmin()) return;
+    void api.youtubeCookiesStatus().then((status) => {
+      setYoutubeConfigured(status.configured);
+      setYoutubeUpdatedAt(status.updatedAt);
+    });
+  }, []);
+
+  async function uploadYouTubeCookies(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setYoutubeBusy(true);
+    setYoutubeMessage("");
+    try {
+      const result = await api.configureYouTubeCookies(await file.text());
+      setYoutubeConfigured(true);
+      setYoutubeUpdatedAt(result.updatedAt);
+      setYoutubeMessage(`${result.cookieCount} YouTube cookies saved. Restart the channel.`);
+    } catch (error) {
+      setYoutubeMessage((error as Error).message);
+    } finally {
+      setYoutubeBusy(false);
+    }
+  }
+
+  async function removeYouTubeCookies() {
+    setYoutubeBusy(true);
+    setYoutubeMessage("");
+    try {
+      await api.removeYouTubeCookies();
+      setYoutubeConfigured(false);
+      setYoutubeUpdatedAt(null);
+      setYoutubeMessage("YouTube authentication removed.");
+    } catch (error) {
+      setYoutubeMessage((error as Error).message);
+    } finally {
+      setYoutubeBusy(false);
+    }
+  }
+
   return (
     <section id="settings" className="card mt-6 scroll-mt-24 p-5">
       <div>
@@ -1743,7 +1796,7 @@ function SettingsPanel({
           Console preferences and administrative shortcuts
         </p>
       </div>
-      <div className="mt-5 grid gap-4 md:grid-cols-3">
+      <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-xl border border-line p-4">
           <Sun className="h-5 w-5 text-brand" />
           <strong className="mt-3 block text-sm">Appearance</strong>
@@ -1775,6 +1828,53 @@ function SettingsPanel({
             Change the temporary password and enable TOTP MFA from the account security workflow.
           </p>
         </div>
+        {canAdmin() && (
+          <div className="rounded-xl border border-line p-4">
+            <Radio className="h-5 w-5 text-brand" />
+            <div className="mt-3 flex items-center justify-between gap-3">
+              <strong className="text-sm">YouTube access</strong>
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                  youtubeConfigured
+                    ? "border-brand/20 bg-brand/10 text-brand"
+                    : "border-warning/20 bg-warning/10 text-warning"
+                }`}
+              >
+                {youtubeConfigured ? "Configured" : "Required"}
+              </span>
+            </div>
+            <p className="mt-2 text-xs leading-5 text-slate-500">
+              Upload a Firefox Netscape cookies.txt file once. TAYO keeps only YouTube and Google cookies.
+            </p>
+            {youtubeUpdatedAt && (
+              <p className="mt-2 text-[11px] text-slate-500">
+                Updated {new Date(youtubeUpdatedAt).toLocaleString()}
+              </p>
+            )}
+            <div className="mt-4 flex flex-wrap gap-2">
+              <label className={`btn cursor-pointer ${youtubeBusy ? "pointer-events-none opacity-60" : ""}`}>
+                {youtubeBusy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                {youtubeConfigured ? "Replace file" : "Upload cookies.txt"}
+                <input
+                  type="file"
+                  accept=".txt,text/plain"
+                  className="hidden"
+                  disabled={youtubeBusy}
+                  onChange={uploadYouTubeCookies}
+                />
+              </label>
+              {youtubeConfigured && (
+                <button className="btn text-danger" disabled={youtubeBusy} onClick={() => void removeYouTubeCookies()}>
+                  <Trash2 className="h-4 w-4" />
+                  Remove
+                </button>
+              )}
+            </div>
+            {youtubeMessage && (
+              <p className="mt-3 text-xs leading-5 text-slate-400">{youtubeMessage}</p>
+            )}
+          </div>
+        )}
       </div>
     </section>
   );

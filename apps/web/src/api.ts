@@ -143,6 +143,19 @@ export const api = {
     request<{ accepted: boolean; jobId: string }>("/backups", {
       method: "POST",
     }),
+  youtubeCookiesStatus: () =>
+    request<{ configured: boolean; updatedAt: string | null }>(
+      "/system/youtube-cookies",
+    ),
+  configureYouTubeCookies: (contents: string) =>
+    request<{ configured: boolean; cookieCount: number; updatedAt: string }>(
+      "/system/youtube-cookies",
+      { method: "POST", body: JSON.stringify({ contents }) },
+    ),
+  removeYouTubeCookies: () =>
+    request<{ configured: boolean }>("/system/youtube-cookies", {
+      method: "DELETE",
+    }),
   action: (id: string, action: "start" | "stop" | "restart") =>
     request(`/channels/${id}/${action}`, { method: "POST" }),
   bulkAction: (channelIds: string[], action: "start" | "stop" | "restart") =>

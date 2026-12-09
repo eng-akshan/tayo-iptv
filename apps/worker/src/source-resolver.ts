@@ -8,7 +8,9 @@ const RESOLVED_HOSTS = ["googlevideo.com", "youtube.com"];
 let materializedCookiesFile: string | undefined;
 
 function usableCookiesFile() {
-  const configuredFile = process.env.YOUTUBE_COOKIES_FILE?.trim();
+  const configuredFile =
+    process.env.YOUTUBE_COOKIES_FILE?.trim() ||
+    "/var/lib/tayo/youtube/cookies.txt";
   if (configuredFile) {
     try {
       const stat = statSync(configuredFile);

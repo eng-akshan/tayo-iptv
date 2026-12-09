@@ -29,6 +29,8 @@ import { EpgController } from "./subscribers/epg.controller";
 import { MediaController } from "./media.controller";
 import { PaymentsController } from "./payments.controller";
 import { PaymentsService } from "./payments.service";
+import { YouTubeSettingsController } from "./youtube-settings.controller";
+import { YouTubeSettingsService } from "./youtube-settings.service";
 
 @Module({
   imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]), AuthModule],
@@ -47,6 +49,7 @@ import { PaymentsService } from "./payments.service";
     EpgController,
     MediaController,
     PaymentsController,
+    YouTubeSettingsController,
   ],
   providers: [
     PrismaService,
@@ -59,6 +62,7 @@ import { PaymentsService } from "./payments.service";
     SubscribersService,
     PlaybackAuthService,
     PaymentsService,
+    YouTubeSettingsService,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },

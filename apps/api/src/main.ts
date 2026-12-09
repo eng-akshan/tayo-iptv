@@ -3,6 +3,7 @@ import { ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
+import { json } from "express";
 import { AppModule } from "./app.module";
 
 async function bootstrap() {
@@ -20,8 +21,16 @@ async function bootstrap() {
     );
   const app = await NestFactory.create(AppModule, {
     cors: false,
-    rawBody: true,
+    bodyParser: false,
   });
+  app.use(
+    json({
+      limit: "1mb",
+      verify: (request: any, _response, buffer) => {
+        request.rawBody = Buffer.from(buffer);
+      },
+    }),
+  );
   app.setGlobalPrefix("api/v1");
   app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
   app.use(cookieParser());
