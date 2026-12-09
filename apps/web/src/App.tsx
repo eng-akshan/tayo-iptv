@@ -765,9 +765,11 @@ function Dashboard() {
           <SubscriberPanel
             customers={customers}
             packages={packages}
+            channels={channels}
             subscriptions={subscriptions}
             summary={summary?.subscribers}
             open={setSubscriberModal}
+            changed={() => void load()}
           />
           <MediaPanel vod={vod} recordings={recordings} open={setMediaModal} />
           <SettingsPanel
@@ -1154,17 +1156,22 @@ function EditSourceModal({
 function SubscriberPanel({
   customers,
   packages,
+  channels,
   subscriptions,
   summary,
   open,
+  changed,
 }: {
   customers: Customer[];
   packages: ChannelPackage[];
+  channels: Channel[];
   subscriptions: Subscription[];
   summary: any;
   open: (kind: "customer" | "package" | "subscription") => void;
+  changed: () => void;
 }) {
   const [accessCustomer, setAccessCustomer] = useState<Customer | null>(null);
+  const [editingPackage, setEditingPackage] = useState<ChannelPackage | null>(null);
   return (
     <>
       <section id="subscribers" className="card mt-6 scroll-mt-24 overflow-hidden">
@@ -1218,6 +1225,41 @@ function SubscriberPanel({
           value={summary?.devices ?? 0}
           icon={Radio}
         />
+      </div>
+      <div className="border-b border-line p-5">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold">Packages</h3>
+            <p className="mt-1 text-xs text-slate-500">Edit a package to add newly created channels.</p>
+          </div>
+          <span className="text-xs text-slate-500">{packages.length} total</span>
+        </div>
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {packages.map((plan) => (
+            <div key={plan.id} className="rounded-xl border border-line bg-black/5 p-4 dark:bg-white/[.025]">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <strong className="block truncate text-sm">{plan.name}</strong>
+                  <span className="mt-1 block text-xs text-slate-500">
+                    {plan.channels.length} channel{plan.channels.length === 1 ? "" : "s"} · {plan.durationDays} days
+                  </span>
+                </div>
+                {canOperate() && (
+                  <button className="btn h-9 w-9 shrink-0 p-0" title="Edit package" aria-label={`Edit ${plan.name}`} onClick={() => setEditingPackage(plan)}>
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              <div className="mt-3 flex items-center justify-between text-xs text-slate-500">
+                <span>{plan.maxConnections} connection{plan.maxConnections === 1 ? "" : "s"}</span>
+                <span>{plan.currency} {plan.price}</span>
+              </div>
+            </div>
+          ))}
+          {!packages.length && (
+            <p className="rounded-xl border border-dashed border-line p-6 text-center text-sm text-slate-500 md:col-span-2 xl:col-span-3">No packages created yet.</p>
+          )}
+        </div>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[700px] text-left text-sm">
@@ -1282,7 +1324,116 @@ function SubscriberPanel({
           close={() => setAccessCustomer(null)}
         />
       )}
+      {editingPackage && (
+        <EditPackageModal
+          plan={editingPackage}
+          channels={channels}
+          close={() => setEditingPackage(null)}
+          done={() => {
+            setEditingPackage(null);
+            changed();
+          }}
+        />
+      )}
     </>
+  );
+}
+
+function EditPackageModal({
+  plan,
+  channels,
+  close,
+  done,
+}: {
+  plan: ChannelPackage;
+  channels: Channel[];
+  close: () => void;
+  done: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const selectedChannelIds = new Set(
+    plan.channels.map((link: any) => link.channelId || link.channel?.id),
+  );
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, []);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    const data = new FormData(event.currentTarget);
+    try {
+      await api.updatePackage(plan.id, {
+        name: data.get("name"),
+        description: data.get("description") || undefined,
+        durationDays: Number(data.get("durationDays")),
+        maxConnections: Number(data.get("maxConnections")),
+        deviceLimit: Number(data.get("deviceLimit")),
+        price: Number(data.get("price")),
+        currency: String(data.get("currency") || "USD").toUpperCase(),
+        channelIds: data.getAll("channelIds"),
+      });
+      done();
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/85 p-0 backdrop-blur-md sm:p-6" role="dialog" aria-modal="true">
+      <form onSubmit={submit} className="flex h-full w-full max-w-2xl flex-col overflow-hidden border border-line bg-panel shadow-2xl sm:h-auto sm:max-h-[calc(100dvh-3rem)] sm:rounded-2xl">
+        <div className="flex shrink-0 items-start justify-between border-b border-line px-5 py-4 sm:px-7 sm:py-5">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[.18em] text-brand">Package management</p>
+            <h2 className="mt-1 text-xl font-bold">Edit {plan.name}</h2>
+            <p className="mt-1 text-sm text-slate-500">Changes apply to existing subscribers automatically.</p>
+          </div>
+          <button type="button" className="btn h-10 w-10 shrink-0 p-0" onClick={close} aria-label="Close"><X className="h-4 w-4" /></button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-7">
+          <label className="label">Package name</label>
+          <input className="input" name="name" defaultValue={plan.name} required autoFocus />
+          <label className="label mt-4">Description</label>
+          <input className="input" name="description" defaultValue={plan.description || ""} />
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <div><label className="label">Duration days</label><input className="input" name="durationDays" type="number" min="1" defaultValue={plan.durationDays} required /></div>
+            <div><label className="label">Connections</label><input className="input" name="maxConnections" type="number" min="1" defaultValue={plan.maxConnections} required /></div>
+            <div><label className="label">Device limit</label><input className="input" name="deviceLimit" type="number" min="1" defaultValue={plan.deviceLimit} required /></div>
+            <div><label className="label">Price</label><input className="input" name="price" type="number" min="0" step="0.01" defaultValue={plan.price} required /></div>
+          </div>
+          <label className="label mt-4">Currency</label>
+          <input className="input uppercase" name="currency" defaultValue={plan.currency} minLength={3} maxLength={3} required />
+          <div className="mt-5 flex items-center justify-between">
+            <label className="label m-0">Package channels</label>
+            <span className="text-xs text-slate-500">Select every channel included</span>
+          </div>
+          <div className="mt-2 max-h-72 space-y-2 overflow-y-auto rounded-xl border border-line p-3">
+            {channels.map((channel) => (
+              <label key={channel.id} className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-white/5">
+                <input type="checkbox" name="channelIds" value={channel.id} defaultChecked={selectedChannelIds.has(channel.id)} className="h-4 w-4 accent-emerald-400" />
+                <span className="grid h-7 w-7 place-items-center rounded-md bg-white/5 text-xs font-semibold">{channel.number}</span>
+                <span>{channel.name}</span>
+              </label>
+            ))}
+          </div>
+          {error && <p className="mt-4 rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm text-danger">{error}</p>}
+        </div>
+        <div className="flex shrink-0 justify-end gap-3 border-t border-line bg-panel px-5 py-4 sm:px-7">
+          <button type="button" className="btn" onClick={close} disabled={busy}>Cancel</button>
+          <button className="btn-primary min-w-36 justify-center" disabled={busy}>{busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Pencil className="h-4 w-4" />}{busy ? "Saving..." : "Save package"}</button>
+        </div>
+      </form>
+    </div>,
+    document.body,
   );
 }
 

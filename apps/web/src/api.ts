@@ -51,6 +51,7 @@ export interface Customer {
 export interface ChannelPackage {
   id: string;
   name: string;
+  description?: string;
   durationDays: number;
   maxConnections: number;
   deviceLimit: number;
@@ -190,6 +191,11 @@ export const api = {
   createPackage: (data: any) =>
     request<ChannelPackage>("/packages", {
       method: "POST",
+      body: JSON.stringify(data),
+    }),
+  updatePackage: (id: string, data: any) =>
+    request<ChannelPackage>(`/packages/${id}`, {
+      method: "PATCH",
       body: JSON.stringify(data),
     }),
   createSubscription: (data: any) =>
