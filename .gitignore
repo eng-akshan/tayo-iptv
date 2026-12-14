@@ -10,3 +10,6 @@ coverage/
 apps/web/public/hls
 backups/
 data/
+apps/android/.gradle/
+apps/android/local.properties
+apps/android/**/build/

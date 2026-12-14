@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tayo_background">#07111F</color>
+    <color name="tayo_panel">#0C1829</color>
+    <color name="tayo_mint">#22DFB1</color>
+    <color name="tayo_muted">#8291A7</color>
+</resources>
