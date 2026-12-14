@@ -35,6 +35,7 @@ import {
   Settings,
   Square,
   Sun,
+  Tags,
   TriangleAlert,
   Trash2,
   Users,
@@ -47,6 +48,7 @@ import {
   canAdmin,
   canOperate,
   Channel,
+  ChannelCategory,
   ChannelPackage,
   Customer,
   getToken,
@@ -241,12 +243,14 @@ function Brand() {
 
 function Dashboard() {
   const [channels, setChannels] = useState<Channel[]>([]),
+    [categories, setCategories] = useState<ChannelCategory[]>([]),
     [summary, setSummary] = useState<any>(null),
     [search, setSearch] = useState(""),
     [selectedIds, setSelectedIds] = useState<Set<string>>(new Set()),
     [selected, setSelected] = useState<Channel | null>(null),
     [editingChannel, setEditingChannel] = useState<Channel | null>(null),
     [deletingChannel, setDeletingChannel] = useState<Channel | null>(null),
+    [categoryModal, setCategoryModal] = useState(false),
     [dark, setDark] = useState(true),
     [modal, setModal] = useState<"channel" | "source" | null>(null),
     [subscriberModal, setSubscriberModal] = useState<
@@ -265,8 +269,9 @@ function Dashboard() {
     [mobileNavOpen, setMobileNavOpen] = useState(false);
   const load = useCallback(async () => {
     try {
-      const [c, s, so, p, cu, pk, su, vo, re] = await Promise.all([
+      const [c, ca, s, so, p, cu, pk, su, vo, re] = await Promise.all([
         api.channels(),
+        api.categories(),
         api.summary(),
         api.sources(),
         api.profiles(),
@@ -277,6 +282,7 @@ function Dashboard() {
         api.recordings(),
       ]);
       setChannels(c);
+      setCategories(ca);
       setSummary(s);
       setSources(so);
       setProfiles(p);
@@ -524,6 +530,12 @@ function Dashboard() {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {canOperate() && (
+                  <button className="btn" onClick={() => setCategoryModal(true)}>
+                    <Tags className="h-4 w-4" />
+                    Categories
+                  </button>
+                )}
                 {canOperate() && selectedIds.size > 0 && (
                   <>
                     <button className="btn" onClick={() => bulkAction("start")}>
@@ -616,7 +628,7 @@ function Dashboard() {
                           <span>
                             <strong className="block">{c.name}</strong>
                             <span className="text-xs text-slate-500">
-                              {c.outputProtocol} · {c.profile.name}
+                              {c.category?.name || "Uncategorized"} · {c.outputProtocol} · {c.profile.name}
                             </span>
                           </span>
                         </button>
@@ -791,6 +803,7 @@ function Dashboard() {
           kind={modal}
           sources={sources}
           profiles={profiles}
+          categories={categories}
           close={() => setModal(null)}
           done={() => {
             setModal(null);
@@ -828,11 +841,19 @@ function Dashboard() {
           channel={editingChannel}
           sources={sources}
           profiles={profiles}
+          categories={categories}
           close={() => setEditingChannel(null)}
           done={() => {
             setEditingChannel(null);
             void load();
           }}
+        />
+      )}
+      {categoryModal && (
+        <CategoryModal
+          categories={categories}
+          close={() => setCategoryModal(false)}
+          changed={() => void load()}
         />
       )}
       {deletingChannel && (
@@ -2371,16 +2392,94 @@ function Preview({
     </div>
   );
 }
+function CategoryModal({
+  categories,
+  close,
+  changed,
+}: {
+  categories: ChannelCategory[];
+  close: () => void;
+  changed: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function create(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api.createCategory(name);
+      setName("");
+      changed();
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(category: ChannelCategory) {
+    if (!window.confirm(`Delete ${category.name}? Its channels will become uncategorized.`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api.deleteCategory(category.id);
+      changed();
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-md" role="dialog" aria-modal="true">
+      <div className="card w-full max-w-lg overflow-hidden">
+        <div className="flex items-start justify-between border-b border-line p-5">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[.18em] text-brand">Live TV organization</p>
+            <h2 className="mt-1 text-xl font-bold">Channel categories</h2>
+            <p className="mt-1 text-sm text-slate-500">Create groups such as Sports, News, Drama, Kids, and Religion.</p>
+          </div>
+          <button className="btn h-9 w-9 shrink-0 p-0" onClick={close} aria-label="Close"><X className="h-4 w-4" /></button>
+        </div>
+        <form onSubmit={create} className="flex gap-2 border-b border-line p-5">
+          <input className="input" value={name} onChange={(event) => setName(event.target.value)} placeholder="New category name" minLength={2} maxLength={40} required autoFocus />
+          <button className="btn-primary shrink-0" disabled={busy || name.trim().length < 2}><Plus className="h-4 w-4" />Add</button>
+        </form>
+        <div className="max-h-80 divide-y divide-line overflow-y-auto">
+          {categories.map((category) => (
+            <div key={category.id} className="flex items-center justify-between gap-3 p-4">
+              <div className="flex items-center gap-3">
+                <span className="grid h-9 w-9 place-items-center rounded-lg bg-brand/10 text-brand"><Tags className="h-4 w-4" /></span>
+                <div><strong className="block text-sm">{category.name}</strong><small className="text-slate-500">{category._count?.channels || 0} channel{category._count?.channels === 1 ? "" : "s"}</small></div>
+              </div>
+              {canAdmin() && <button className="btn h-9 w-9 p-0 text-danger" disabled={busy} onClick={() => void remove(category)} aria-label={`Delete ${category.name}`}><Trash2 className="h-4 w-4" /></button>}
+            </div>
+          ))}
+          {!categories.length && <p className="p-8 text-center text-sm text-slate-500">No categories yet. Add your first category above.</p>}
+        </div>
+        {error && <p className="m-5 rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm text-danger">{error}</p>}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 function EditChannelModal({
   channel,
   sources,
   profiles,
+  categories,
   close,
   done,
 }: {
   channel: Channel;
   sources: Source[];
   profiles: Profile[];
+  categories: ChannelCategory[];
   close: () => void;
   done: () => void;
 }) {
@@ -2409,6 +2508,7 @@ function EditChannelModal({
         name: data.get("name"),
         number: Number(data.get("number")),
         logoUrl: logoUrl.trim() || null,
+        categoryId: data.get("categoryId") || null,
         profileId: data.get("profileId"),
         sourceIds,
         outputProtocol,
@@ -2451,6 +2551,15 @@ function EditChannelModal({
             <input name="number" className="input" type="number" min="1" defaultValue={channel.number} required />
           </div>
         </div>
+
+        <label className="label mt-4">Channel category</label>
+        <select name="categoryId" className="input" defaultValue={channel.categoryId || ""}>
+          <option value="">Uncategorized</option>
+          {categories.map((category) => (
+            <option key={category.id} value={category.id}>{category.name}</option>
+          ))}
+        </select>
+        <p className="mt-2 text-xs text-slate-500">This controls where the channel appears in TAYO Player.</p>
 
         <label className="label mt-4">Logo URL</label>
         <div className="flex items-center gap-3">
@@ -2617,12 +2726,14 @@ function CreateModal({
   kind,
   sources,
   profiles,
+  categories,
   close,
   done,
 }: {
   kind: "channel" | "source";
   sources: Source[];
   profiles: Profile[];
+  categories: ChannelCategory[];
   close: () => void;
   done: () => void;
 }) {
@@ -2654,6 +2765,7 @@ function CreateModal({
           name: d.get("name"),
           number: Number(d.get("number")),
           logoUrl: String(d.get("logoUrl") || "").trim() || undefined,
+          categoryId: d.get("categoryId") || undefined,
           profileId: d.get("profileId"),
           sourceIds,
           outputProtocol: d.get("outputProtocol"),
@@ -2741,6 +2853,13 @@ function CreateModal({
               className="input"
               placeholder="https://example.com/channel-logo.png"
             />
+            <label className="label mt-4">Channel category</label>
+            <select name="categoryId" className="input">
+              <option value="">Uncategorized</option>
+              {categories.map((category) => (
+                <option value={category.id} key={category.id}>{category.name}</option>
+              ))}
+            </select>
             <label className="label mt-4">Primary source</label>
             <select name="sourceId" className="input" required>
               <option value="">Choose a source</option>

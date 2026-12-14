@@ -13,7 +13,7 @@ export interface ChannelInput {
   number: number;
   logoUrl?: string | null;
   epgId?: string;
-  categoryId?: string;
+  categoryId?: string | null;
   profileId: string;
   serverId?: string;
   outputProtocol?: OutputProtocol;
@@ -35,6 +35,27 @@ export class ChannelsService {
   ) {}
   private present<T extends { outputUrl?: string | null }>(channel: T) {
     return { ...channel, outputUrl: channel.outputUrl ? "[configured]" : null };
+  }
+  categories() {
+    return this.prisma.channelCategory.findMany({
+      include: { _count: { select: { channels: true } } },
+      orderBy: { name: "asc" },
+    });
+  }
+  async createCategory(name: string) {
+    const normalized = name.trim().replace(/\s+/g, " ");
+    const duplicate = await this.prisma.channelCategory.findFirst({
+      where: { name: { equals: normalized, mode: "insensitive" } },
+    });
+    if (duplicate) throw new BadRequestException("Category already exists");
+    return this.prisma.channelCategory.create({ data: { name: normalized } });
+  }
+  async removeCategory(id: string) {
+    const category = await this.prisma.channelCategory.findUnique({
+      where: { id },
+    });
+    if (!category) throw new NotFoundException();
+    return this.prisma.channelCategory.delete({ where: { id } });
   }
   async list() {
     const channels = await this.prisma.channel.findMany({

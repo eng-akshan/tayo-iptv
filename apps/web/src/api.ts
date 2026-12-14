@@ -16,11 +16,18 @@ export interface Profile {
   segmentSeconds: number;
   playlistSize: number;
 }
+export interface ChannelCategory {
+  id: string;
+  name: string;
+  _count?: { channels: number };
+}
 export interface Channel {
   id: string;
   name: string;
   number: number;
   logoUrl?: string;
+  categoryId?: string;
+  category?: ChannelCategory | null;
   status: Status;
   statusMessage?: string;
   lastPacketAt?: string;
@@ -129,6 +136,16 @@ export const api = {
   },
   summary: () => request<any>("/dashboard/summary"),
   channels: () => request<Channel[]>("/channels"),
+  categories: () => request<ChannelCategory[]>("/channels/categories"),
+  createCategory: (name: string) =>
+    request<ChannelCategory>("/channels/categories", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
+  deleteCategory: (id: string) =>
+    request<ChannelCategory>(`/channels/categories/${id}`, {
+      method: "DELETE",
+    }),
   sources: () => request<Source[]>("/sources"),
   profiles: () => request<Profile[]>("/profiles"),
   customers: () => request<Customer[]>("/customers"),

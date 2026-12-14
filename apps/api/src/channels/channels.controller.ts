@@ -21,6 +21,7 @@ import {
   IsUUID,
   IsUrl,
   Max,
+  MaxLength,
   Min,
   MinLength,
 } from "class-validator";
@@ -75,11 +76,27 @@ class BulkChannelDto {
   @IsUUID("4", { each: true })
   channelIds!: string[];
 }
+class CategoryDto {
+  @IsString() @MinLength(2) @MaxLength(40) name!: string;
+}
 @Controller("channels")
 export class ChannelsController {
   constructor(private service: ChannelsService) {}
   @Get() list() {
     return this.service.list();
+  }
+  @Get("categories") categories() {
+    return this.service.categories();
+  }
+  @Roles(RoleName.OPERATOR) @Post("categories") createCategory(
+    @Body() dto: CategoryDto,
+  ) {
+    return this.service.createCategory(dto.name);
+  }
+  @Roles(RoleName.ADMIN) @Delete("categories/:id") removeCategory(
+    @Param("id") id: string,
+  ) {
+    return this.service.removeCategory(id);
   }
   @Roles(RoleName.OPERATOR) @Post("bulk/:action") bulk(
     @Param("action") action: string,
