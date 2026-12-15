@@ -236,6 +236,20 @@ export const api = {
     }),
   createVod: (data: any) =>
     request<any>("/vod", { method: "POST", body: JSON.stringify(data) }),
+  updateVod: (id: string, data: any) =>
+    request<any>(`/vod/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+  deleteVod: (id: string) =>
+    request<{ deleted: boolean }>(`/vod/${id}`, { method: "DELETE" }),
   scheduleRecording: (data: any) =>
     request<any>("/recordings", { method: "POST", body: JSON.stringify(data) }),
+  updateRecording: (id: string, data: any) =>
+    request<any>(`/recordings/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+  deleteRecording: (id: string) =>
+    request<{ deleted: boolean }>(`/recordings/${id}`, { method: "DELETE" }),
 };

@@ -783,7 +783,14 @@ function Dashboard() {
             open={setSubscriberModal}
             changed={() => void load()}
           />
-          <MediaPanel vod={vod} recordings={recordings} open={setMediaModal} />
+          <MediaPanel
+            vod={vod}
+            recordings={recordings}
+            channels={channels}
+            packages={packages}
+            open={setMediaModal}
+            changed={() => void load()}
+          />
           <SettingsPanel
             dark={dark}
             toggleTheme={toggleTheme}
@@ -1850,12 +1857,70 @@ function SubscriberModal({
 function MediaPanel({
   vod,
   recordings,
+  channels,
+  packages,
   open,
+  changed,
 }: {
   vod: any[];
   recordings: any[];
+  channels: Channel[];
+  packages: ChannelPackage[];
   open: (kind: "vod" | "recording") => void;
+  changed: () => void;
 }) {
+  const [editing, setEditing] = useState<{ kind: "vod" | "recording"; item: any } | null>(null);
+  const [busyId, setBusyId] = useState("");
+  const [error, setError] = useState("");
+
+  async function remove(kind: "vod" | "recording", item: any) {
+    const label = kind === "vod" ? "VOD item" : "recording";
+    if (!window.confirm(`Delete ${item.title || label}? This removes it from subscribers.`)) return;
+    setBusyId(item.id);
+    setError("");
+    try {
+      if (kind === "vod") await api.deleteVod(item.id);
+      else await api.deleteRecording(item.id);
+      changed();
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  function MediaRow({ kind, item }: { kind: "vod" | "recording"; item: any }) {
+    const canDeleteItem = canAdmin() && !["PROCESSING", "RECORDING"].includes(item.status);
+    return (
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-ink/40 p-3">
+        <div className="min-w-0">
+          <strong className="block truncate text-sm">{item.title || item.channel?.name || "Untitled"}</strong>
+          <span className="block truncate text-xs text-slate-500">
+            {kind === "vod" ? item.kind : item.channel?.name} · {item.status}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className={`mr-1 h-2 w-2 rounded-full ${item.status === "READY" ? "bg-brand" : item.status === "FAILED" ? "bg-danger" : "bg-warning"}`} />
+          {canOperate() && (
+            <button className="btn h-9 w-9 p-0" title={`Edit ${item.title || "media"}`} onClick={() => setEditing({ kind, item })}>
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {canAdmin() && (
+            <button
+              className="btn h-9 w-9 p-0 text-danger hover:border-danger/40 hover:text-danger"
+              title={canDeleteItem ? `Delete ${item.title || "media"}` : "Active media cannot be deleted"}
+              disabled={!canDeleteItem || busyId === item.id}
+              onClick={() => void remove(kind, item)}
+            >
+              {busyId === item.id ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <section id="media" className="card mt-6 scroll-mt-24 p-5">
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -1911,43 +1976,150 @@ function MediaPanel({
           icon={Clock3}
         />
       </div>
+      {error && <p className="mt-4 rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm text-danger">{error}</p>}
       <div className="mt-5 grid gap-3 lg:grid-cols-2">
-        {vod.slice(0, 4).map((item) => (
-          <div
-            key={item.id}
-            className="flex items-center justify-between rounded-xl border border-line bg-ink/40 p-3"
-          >
-            <div>
-              <strong className="text-sm">{item.title}</strong>
-              <span className="block text-xs text-slate-500">
-                {item.kind} · {item.status}
-              </span>
-            </div>
-            <span
-              className={`h-2 w-2 rounded-full ${item.status === "READY" ? "bg-brand" : item.status === "FAILED" ? "bg-danger" : "bg-warning"}`}
-            />
-          </div>
-        ))}
-        {recordings.slice(0, 4).map((item) => (
-          <div
-            key={item.id}
-            className="flex items-center justify-between rounded-xl border border-line bg-ink/40 p-3"
-          >
-            <div>
-              <strong className="text-sm">
-                {item.title || item.channel.name}
-              </strong>
-              <span className="block text-xs text-slate-500">
-                {item.channel.name} · {item.status}
-              </span>
-            </div>
-            <span
-              className={`h-2 w-2 rounded-full ${item.status === "READY" ? "bg-brand" : item.status === "FAILED" ? "bg-danger" : "bg-warning"}`}
-            />
-          </div>
-        ))}
+        {vod.map((item) => <MediaRow key={`vod-${item.id}`} kind="vod" item={item} />)}
+        {recordings.map((item) => <MediaRow key={`recording-${item.id}`} kind="recording" item={item} />)}
+        {!vod.length && !recordings.length && <p className="rounded-xl border border-dashed border-line p-8 text-center text-sm text-slate-500 lg:col-span-2">No VOD or recordings yet.</p>}
       </div>
+      {editing && (
+        <EditMediaModal
+          kind={editing.kind}
+          item={editing.item}
+          channels={channels}
+          packages={packages}
+          close={() => setEditing(null)}
+          done={() => {
+            setEditing(null);
+            changed();
+          }}
+        />
+      )}
     </section>
+  );
+}
+
+function EditMediaModal({
+  kind,
+  item,
+  channels,
+  packages,
+  close,
+  done,
+}: {
+  kind: "vod" | "recording";
+  item: any;
+  channels: Channel[];
+  packages: ChannelPackage[];
+  close: () => void;
+  done: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const selectedPackageIds = new Set(
+    (item.packageLinks || []).map((link: any) => link.packageId || link.package?.id),
+  );
+  const retentionDays = item.retentionExpiresAt && item.endsAt
+    ? Math.max(1, Math.round((new Date(item.retentionExpiresAt).getTime() - new Date(item.endsAt).getTime()) / 86400000))
+    : 7;
+  const channelName = item.channel?.name || channels.find((channel) => channel.id === item.channelId)?.name;
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    const data = new FormData(event.currentTarget);
+    try {
+      if (kind === "vod") {
+        await api.updateVod(item.id, {
+          title: data.get("title"),
+          kind: data.get("kind"),
+          path: data.get("path"),
+          description: String(data.get("description") || "").trim() || null,
+          posterUrl: String(data.get("posterUrl") || "").trim() || null,
+          packageIds: data.getAll("packageIds"),
+          reprocess: data.get("reprocess") === "on",
+        });
+      } else {
+        await api.updateRecording(item.id, {
+          title: data.get("title"),
+          retentionDays: Number(data.get("retentionDays")),
+        });
+      }
+      done();
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-md" role="dialog" aria-modal="true">
+      <form onSubmit={submit} className="card max-h-[90vh] w-full max-w-xl overflow-y-auto p-6">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[.18em] text-brand">Media management</p>
+            <h2 className="mt-1 text-xl font-bold">Edit {item.title || "media"}</h2>
+          </div>
+          <button type="button" className="btn h-9 w-9 shrink-0 p-0" onClick={close} aria-label="Close"><X className="h-4 w-4" /></button>
+        </div>
+
+        <label className="label mt-6">Title</label>
+        <input name="title" className="input" defaultValue={item.title || ""} minLength={2} required autoFocus />
+
+        {kind === "vod" ? (
+          <>
+            <label className="label mt-4">Media type</label>
+            <select name="kind" className="input" defaultValue={item.kind}>
+              <option value="MOVIE">Movie</option>
+              <option value="SERIES">Series</option>
+              <option value="SEASON">Season</option>
+              <option value="EPISODE">Episode</option>
+            </select>
+            <label className="label mt-4">Import path</label>
+            <input name="path" className="input font-mono text-sm" defaultValue={item.path} required />
+            <p className="mt-2 text-xs text-slate-500">Changing the import path automatically processes the media again.</p>
+            <label className="label mt-4">Description</label>
+            <textarea name="description" className="input min-h-24 resize-y" defaultValue={item.description || ""} />
+            <label className="label mt-4">Poster URL</label>
+            <input name="posterUrl" type="url" className="input" defaultValue={item.posterUrl || ""} />
+            <label className="label mt-4">Subscriber packages</label>
+            <div className="max-h-48 space-y-2 overflow-y-auto rounded-xl border border-line p-3">
+              {packages.map((plan) => (
+                <label key={plan.id} className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2 text-sm hover:bg-white/5">
+                  <input type="checkbox" name="packageIds" value={plan.id} defaultChecked={selectedPackageIds.has(plan.id)} className="h-4 w-4 accent-emerald-400" />
+                  {plan.name}
+                </label>
+              ))}
+              {!packages.length && <p className="py-3 text-center text-xs text-slate-500">No packages available.</p>}
+            </div>
+            <label className="mt-4 flex items-start gap-3 rounded-xl border border-line bg-black/10 p-4 text-sm dark:bg-white/[.025]">
+              <input name="reprocess" type="checkbox" defaultChecked={item.status === "FAILED"} className="mt-0.5 h-4 w-4 accent-emerald-400" />
+              <span><strong className="block">Process media again</strong><small className="mt-1 block text-slate-500">Enable this after correcting a failed file or import path.</small></span>
+            </label>
+          </>
+        ) : (
+          <>
+            <label className="label mt-4">Channel</label>
+            <input className="input" value={channelName || "Unknown channel"} disabled />
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div><label className="label">Starts</label><input className="input" value={new Date(item.startsAt).toLocaleString()} disabled /></div>
+              <div><label className="label">Ends</label><input className="input" value={item.endsAt ? new Date(item.endsAt).toLocaleString() : "—"} disabled /></div>
+            </div>
+            <label className="label mt-4">Retention days</label>
+            <input name="retentionDays" type="number" min="1" max="365" className="input" defaultValue={retentionDays} required />
+          </>
+        )}
+
+        {error && <p className="mt-4 rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm text-danger">{error}</p>}
+        <div className="mt-6 flex justify-end gap-3">
+          <button type="button" className="btn" onClick={close} disabled={busy}>Cancel</button>
+          <button className="btn-primary" disabled={busy}>{busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Pencil className="h-4 w-4" />}{busy ? "Saving…" : "Save changes"}</button>
+        </div>
+      </form>
+    </div>,
+    document.body,
   );
 }
 

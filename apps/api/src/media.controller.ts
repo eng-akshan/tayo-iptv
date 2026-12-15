@@ -2,7 +2,11 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
+  NotFoundException,
+  Param,
+  Patch,
   Post,
   Query,
 } from "@nestjs/common";
@@ -10,6 +14,7 @@ import { RoleName } from "@prisma/client";
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsDateString,
   IsIn,
   IsInt,
@@ -44,6 +49,19 @@ class RecordingDto {
   @IsString() @MinLength(2) title!: string;
   @IsDateString() startsAt!: string;
   @IsDateString() endsAt!: string;
+  @IsOptional() @IsInt() @Min(1) @Max(365) retentionDays?: number;
+}
+class UpdateVodDto {
+  @IsOptional() @IsString() @MinLength(2) title?: string;
+  @IsOptional() @IsIn(["MOVIE", "SERIES", "SEASON", "EPISODE"]) kind?: string;
+  @IsOptional() @IsString() @MinLength(1) path?: string;
+  @IsOptional() @IsString() description?: string | null;
+  @IsOptional() @IsString() posterUrl?: string | null;
+  @IsOptional() @IsBoolean() reprocess?: boolean;
+  @IsOptional() @IsArray() @ArrayMaxSize(100) @IsUUID("4", { each: true }) packageIds?: string[];
+}
+class UpdateRecordingDto {
+  @IsOptional() @IsString() @MinLength(2) title?: string;
   @IsOptional() @IsInt() @Min(1) @Max(365) retentionDays?: number;
 }
 const slug = (value: string) =>
@@ -103,6 +121,58 @@ export class MediaController {
     );
     return { item, jobId: job.id };
   }
+  @Roles(RoleName.OPERATOR)
+  @Patch("vod/:id")
+  async updateVod(@Param("id") id: string, @Body() dto: UpdateVodDto) {
+    const existing = await this.prisma.vodItem.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException("VOD item not found");
+    const shouldReprocess = Boolean(
+      dto.reprocess || (dto.path && dto.path !== existing.path),
+    );
+    if (shouldReprocess && existing.status === "PROCESSING")
+      throw new BadRequestException("Wait for processing to finish before retrying");
+    const { packageIds, reprocess, ...data } = dto;
+    const item = await this.prisma.$transaction(async (tx) => {
+      if (packageIds) {
+        await tx.packageVod.deleteMany({ where: { vodItemId: id } });
+        if (packageIds.length)
+          await tx.packageVod.createMany({
+            data: packageIds.map((packageId) => ({ packageId, vodItemId: id })),
+          });
+      }
+      return tx.vodItem.update({
+        where: { id },
+        data: {
+          ...data,
+          ...(shouldReprocess
+            ? { status: "REGISTERED", manifestPath: null }
+            : {}),
+        },
+      });
+    });
+    const presented = { ...item, sizeBytes: item.sizeBytes?.toString() };
+    if (!shouldReprocess) return { item: presented };
+    const jobId = `vod-${id}`;
+    const oldJob = await this.queues.mediaQueue.getJob(jobId);
+    if (oldJob) await oldJob.remove().catch(() => undefined);
+    const job = await this.queues.enqueueMedia(
+      { action: "PROCESS_VOD", vodItemId: id },
+      { jobId, attempts: 2, backoff: { type: "exponential", delay: 5000 } },
+    );
+    return { item: presented, jobId: job.id };
+  }
+  @Roles(RoleName.ADMIN)
+  @Delete("vod/:id")
+  async deleteVod(@Param("id") id: string) {
+    const item = await this.prisma.vodItem.findUnique({ where: { id } });
+    if (!item) throw new NotFoundException("VOD item not found");
+    if (item.status === "PROCESSING")
+      throw new BadRequestException("A processing VOD item cannot be deleted");
+    const job = await this.queues.mediaQueue.getJob(`vod-${id}`);
+    if (job) await job.remove().catch(() => undefined);
+    await this.prisma.vodItem.delete({ where: { id } });
+    return { deleted: true };
+  }
   @Get("recordings")
   async recordings() {
     const rows = await this.prisma.recording.findMany({
@@ -151,6 +221,35 @@ export class MediaController {
       },
     );
     return { recording, jobId: job.id };
+  }
+  @Roles(RoleName.OPERATOR)
+  @Patch("recordings/:id")
+  async updateRecording(
+    @Param("id") id: string,
+    @Body() dto: UpdateRecordingDto,
+  ) {
+    const recording = await this.prisma.recording.findUnique({ where: { id } });
+    if (!recording) throw new NotFoundException("Recording not found");
+    const retentionExpiresAt = dto.retentionDays
+      ? new Date((recording.endsAt || recording.startsAt).getTime() + dto.retentionDays * 86400000)
+      : undefined;
+    const updated = await this.prisma.recording.update({
+      where: { id },
+      data: { title: dto.title, retentionExpiresAt },
+    });
+    return { ...updated, sizeBytes: updated.sizeBytes?.toString() };
+  }
+  @Roles(RoleName.ADMIN)
+  @Delete("recordings/:id")
+  async deleteRecording(@Param("id") id: string) {
+    const recording = await this.prisma.recording.findUnique({ where: { id } });
+    if (!recording) throw new NotFoundException("Recording not found");
+    if (["RECORDING", "PROCESSING"].includes(recording.status))
+      throw new BadRequestException("An active recording cannot be deleted");
+    const job = await this.queues.mediaQueue.getJob(`recording-${id}`);
+    if (job) await job.remove().catch(() => undefined);
+    await this.prisma.recording.delete({ where: { id } });
+    return { deleted: true };
   }
   @Get("media/jobs") jobs() {
     return this.prisma.mediaJob.findMany({
