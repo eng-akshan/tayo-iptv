@@ -573,6 +573,23 @@ model NotificationSetting {
   @@unique([channel])
 }
 
+model PlayerAdvertisement {
+  id          String   @id @default(uuid())
+  name        String
+  headline    String
+  description String?
+  imageUrl    String
+  targetUrl   String?
+  buttonText  String   @default("Learn more")
+  enabled     Boolean  @default(true)
+  startsAt    DateTime?
+  endsAt      DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([enabled, startsAt, endsAt])
+}
+
 model AuditLog {
   id         BigInt   @id @default(autoincrement())
   userId     String?

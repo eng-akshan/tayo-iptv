@@ -85,6 +85,20 @@ export interface PlaybackAccess {
   channelUrls: { id: string; number: number; name: string; url: string }[];
   vodItems: number;
 }
+export interface Advertisement {
+  id: string;
+  name: string;
+  headline: string;
+  description?: string | null;
+  imageUrl: string;
+  targetUrl?: string | null;
+  buttonText: string;
+  enabled: boolean;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
 let token = sessionStorage.getItem("tayo.access") || "";
 export const getToken = () => token;
 let roles: string[] = JSON.parse(sessionStorage.getItem("tayo.roles") || "[]");
@@ -153,6 +167,7 @@ export const api = {
   subscriptions: () => request<Subscription[]>("/subscriptions"),
   vod: () => request<any[]>("/vod"),
   recordings: () => request<any[]>("/recordings"),
+  advertisements: () => request<Advertisement[]>("/advertisements"),
   mediaJobs: () => request<any[]>("/media/jobs"),
   servers: () => request<any[]>("/servers"),
   alerts: () => request<any[]>("/alerts"),
@@ -269,4 +284,16 @@ export const api = {
     }),
   deleteRecording: (id: string) =>
     request<{ deleted: boolean }>(`/recordings/${id}`, { method: "DELETE" }),
+  createAdvertisement: (data: any) =>
+    request<Advertisement>("/advertisements", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  updateAdvertisement: (id: string, data: any) =>
+    request<Advertisement>(`/advertisements/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+  deleteAdvertisement: (id: string) =>
+    request<Advertisement>(`/advertisements/${id}`, { method: "DELETE" }),
 };

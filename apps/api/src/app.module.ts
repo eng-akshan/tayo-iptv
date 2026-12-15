@@ -31,6 +31,7 @@ import { PaymentsController } from "./payments.controller";
 import { PaymentsService } from "./payments.service";
 import { YouTubeSettingsController } from "./youtube-settings.controller";
 import { YouTubeSettingsService } from "./youtube-settings.service";
+import { AdvertisementsController } from "./advertisements.controller";
 
 @Module({
   imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]), AuthModule],
@@ -50,6 +51,7 @@ import { YouTubeSettingsService } from "./youtube-settings.service";
     MediaController,
     PaymentsController,
     YouTubeSettingsController,
+    AdvertisementsController,
   ],
   providers: [
     PrismaService,

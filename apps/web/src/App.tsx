@@ -21,6 +21,7 @@ import {
   HardDrive,
   LayoutDashboard,
   LogOut,
+  Megaphone,
   Menu,
   Moon,
   Network,
@@ -45,6 +46,7 @@ import {
 import { io } from "socket.io-client";
 import {
   api,
+  Advertisement,
   canAdmin,
   canOperate,
   Channel,
@@ -1854,6 +1856,160 @@ function SubscriberModal({
     </div>
   );
 }
+const emptyAdvertisement = {
+  name: "",
+  headline: "",
+  description: "",
+  imageUrl: "",
+  targetUrl: "",
+  buttonText: "Learn more",
+  enabled: true,
+  startsAt: "",
+  endsAt: "",
+};
+
+function localDateTime(value?: string | null) {
+  if (!value) return "";
+  const date = new Date(value);
+  const offset = date.getTimezoneOffset() * 60000;
+  return new Date(date.getTime() - offset).toISOString().slice(0, 16);
+}
+
+function AdvertisementManager({ close }: { close: () => void }) {
+  const [items, setItems] = useState<Advertisement[]>([]);
+  const [draft, setDraft] = useState(emptyAdvertisement);
+  const [editingId, setEditingId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      setItems(await api.advertisements());
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => void load(), [load]);
+
+  function update<K extends keyof typeof emptyAdvertisement>(key: K, value: (typeof emptyAdvertisement)[K]) {
+    setDraft((current) => ({ ...current, [key]: value }));
+  }
+
+  function edit(item: Advertisement) {
+    setEditingId(item.id);
+    setDraft({
+      name: item.name,
+      headline: item.headline,
+      description: item.description || "",
+      imageUrl: item.imageUrl,
+      targetUrl: item.targetUrl || "",
+      buttonText: item.buttonText || "Learn more",
+      enabled: item.enabled,
+      startsAt: localDateTime(item.startsAt),
+      endsAt: localDateTime(item.endsAt),
+    });
+  }
+
+  function reset() {
+    setEditingId("");
+    setDraft(emptyAdvertisement);
+    setError("");
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    const payload = {
+      ...draft,
+      description: draft.description.trim() || null,
+      targetUrl: draft.targetUrl.trim() || null,
+      startsAt: draft.startsAt ? new Date(draft.startsAt).toISOString() : null,
+      endsAt: draft.endsAt ? new Date(draft.endsAt).toISOString() : null,
+    };
+    try {
+      if (editingId) await api.updateAdvertisement(editingId, payload);
+      else await api.createAdvertisement(payload);
+      reset();
+      await load();
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggle(item: Advertisement) {
+    setBusy(true);
+    setError("");
+    try {
+      await api.updateAdvertisement(item.id, { enabled: !item.enabled });
+      await load();
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(item: Advertisement) {
+    if (!window.confirm(`Delete advertisement “${item.name}”?`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api.deleteAdvertisement(item.id);
+      if (editingId === item.id) reset();
+      await load();
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-md" role="dialog" aria-modal="true">
+      <div className="max-h-[92vh] w-full max-w-6xl overflow-y-auto rounded-2xl border border-line bg-panel p-5 shadow-2xl md:p-7">
+        <div className="flex items-start justify-between gap-4">
+          <div><p className="text-xs font-semibold uppercase tracking-[.18em] text-brand">Player content</p><h2 className="mt-1 text-2xl font-semibold">Advertisements</h2><p className="mt-1 text-sm text-slate-500">Create the promotional banner shown at the top of TAYO Player.</p></div>
+          <button className="btn h-10 w-10 p-0" onClick={close} aria-label="Close"><X className="h-4 w-4" /></button>
+        </div>
+        <div className="mt-6 grid gap-6 lg:grid-cols-[1.05fr_.95fr]">
+          <form className="rounded-2xl border border-line bg-ink/30 p-5" onSubmit={submit}>
+            <div className="mb-4 flex items-center justify-between"><h3 className="font-semibold">{editingId ? "Edit advertisement" : "New advertisement"}</h3>{editingId && <button type="button" className="text-xs font-semibold text-brand" onClick={reset}>Create new</button>}</div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="text-sm text-slate-300">Internal name<input className="input mt-2" value={draft.name} onChange={(e) => update("name", e.target.value)} placeholder="Ramadan campaign" required minLength={2} /></label>
+              <label className="text-sm text-slate-300">Headline<input className="input mt-2" value={draft.headline} onChange={(e) => update("headline", e.target.value)} placeholder="Watch more with TAYO" required minLength={2} /></label>
+              <label className="text-sm text-slate-300 sm:col-span-2">Description<textarea className="input mt-2 min-h-24 resize-y" value={draft.description} onChange={(e) => update("description", e.target.value)} placeholder="Short promotional message" maxLength={240} /></label>
+              <label className="text-sm text-slate-300 sm:col-span-2">Banner image URL<input className="input mt-2" type="url" value={draft.imageUrl} onChange={(e) => update("imageUrl", e.target.value)} placeholder="https://example.com/banner.jpg" required /></label>
+              <label className="text-sm text-slate-300">Button text<input className="input mt-2" value={draft.buttonText} onChange={(e) => update("buttonText", e.target.value)} placeholder="Learn more" required /></label>
+              <label className="text-sm text-slate-300">Button link (optional)<input className="input mt-2" type="url" value={draft.targetUrl} onChange={(e) => update("targetUrl", e.target.value)} placeholder="https://example.com/offer" /></label>
+              <label className="text-sm text-slate-300">Starts (optional)<input className="input mt-2" type="datetime-local" value={draft.startsAt} onChange={(e) => update("startsAt", e.target.value)} /></label>
+              <label className="text-sm text-slate-300">Ends (optional)<input className="input mt-2" type="datetime-local" value={draft.endsAt} onChange={(e) => update("endsAt", e.target.value)} /></label>
+            </div>
+            <label className="mt-4 flex items-center gap-3 rounded-xl border border-line px-4 py-3 text-sm"><input type="checkbox" checked={draft.enabled} onChange={(e) => update("enabled", e.target.checked)} /> Show this advertisement in the player</label>
+            {draft.imageUrl && <div className="mt-4 overflow-hidden rounded-xl border border-line bg-ink"><img className="h-36 w-full object-cover" src={draft.imageUrl} alt="Advertisement preview" /></div>}
+            {error && <p className="mt-4 rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm text-danger">{error}</p>}
+            <button className="btn-primary mt-5 w-full justify-center" disabled={busy}>{busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : editingId ? <Pencil className="h-4 w-4" /> : <Plus className="h-4 w-4" />}{editingId ? "Save advertisement" : "Create advertisement"}</button>
+          </form>
+          <div>
+            <div className="mb-3 flex items-center justify-between"><h3 className="font-semibold">Saved advertisements</h3><span className="text-xs text-slate-500">{items.length} total</span></div>
+            <div className="space-y-3">
+              {loading && <div className="rounded-xl border border-line p-8 text-center text-slate-500"><RefreshCw className="mx-auto h-5 w-5 animate-spin" /></div>}
+              {!loading && !items.length && <div className="rounded-xl border border-dashed border-line p-8 text-center text-sm text-slate-500">No advertisements yet.</div>}
+              {items.map((item) => <article key={item.id} className="overflow-hidden rounded-xl border border-line bg-ink/40"><img className="h-28 w-full object-cover" src={item.imageUrl} alt="" /><div className="p-4"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><strong className="block truncate">{item.name}</strong><p className="mt-1 truncate text-sm text-slate-400">{item.headline}</p></div><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${item.enabled ? "bg-brand/10 text-brand" : "bg-slate-700/50 text-slate-400"}`}>{item.enabled ? "Active" : "Hidden"}</span></div><div className="mt-4 flex flex-wrap gap-2"><button className="btn h-9" onClick={() => edit(item)}><Pencil className="h-3.5 w-3.5" />Edit</button><button className="btn h-9" disabled={busy} onClick={() => void toggle(item)}>{item.enabled ? "Disable" : "Enable"}</button>{canAdmin() && <button className="btn h-9 text-danger" disabled={busy} onClick={() => void remove(item)}><Trash2 className="h-3.5 w-3.5" />Delete</button>}</div></div></article>)}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>, document.body,
+  );
+}
+
 function MediaPanel({
   vod,
   recordings,
@@ -1872,6 +2028,7 @@ function MediaPanel({
   const [editing, setEditing] = useState<{ kind: "vod" | "recording"; item: any } | null>(null);
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
+  const [advertisementsOpen, setAdvertisementsOpen] = useState(false);
 
   async function remove(kind: "vod" | "recording", item: any) {
     const label = kind === "vod" ? "VOD item" : "recording";
@@ -1941,6 +2098,10 @@ function MediaPanel({
           </a>
           {canOperate() && (
             <>
+              <button className="btn" onClick={() => setAdvertisementsOpen(true)}>
+                <Megaphone className="h-4 w-4" />
+                Advertisements
+              </button>
               <button className="btn" onClick={() => open("vod")}>
                 <Plus className="h-4 w-4" />
                 Register VOD
@@ -1995,6 +2156,7 @@ function MediaPanel({
           }}
         />
       )}
+      {advertisementsOpen && <AdvertisementManager close={() => setAdvertisementsOpen(false)} />}
     </section>
   );
 }

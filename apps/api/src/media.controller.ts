@@ -350,7 +350,8 @@ export class MediaController {
   @Get("player/catalog")
   async catalog(@Query("token") token: string) {
     const identity = await this.playback.validate(token);
-    const [channels, vod, recordings] = await Promise.all([
+    const now = new Date();
+    const [channels, vod, recordings, advertisements] = await Promise.all([
       this.prisma.channel.findMany({
         where: { id: { in: identity.channelIds } },
         select: {
@@ -397,6 +398,25 @@ export class MediaController {
         orderBy: { startsAt: "desc" },
         take: 200,
       }),
+      this.prisma.playerAdvertisement.findMany({
+        where: {
+          enabled: true,
+          AND: [
+            { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+            { OR: [{ endsAt: null }, { endsAt: { gte: now } }] },
+          ],
+        },
+        select: {
+          id: true,
+          headline: true,
+          description: true,
+          imageUrl: true,
+          targetUrl: true,
+          buttonText: true,
+        },
+        orderBy: { createdAt: "desc" },
+        take: 10,
+      }),
     ]);
     const base = process.env.PUBLIC_BASE_URL || "http://localhost:8080",
       suffix = `?token=${encodeURIComponent(token)}`;
@@ -413,6 +433,7 @@ export class MediaController {
         ...item,
         playbackUrl: `${base}/catchup/${item.id}/index.m3u8${suffix}`,
       })),
+      advertisements,
     };
   }
 }
