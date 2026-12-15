@@ -1880,6 +1880,7 @@ function AdvertisementManager({ close }: { close: () => void }) {
   const [draft, setDraft] = useState(emptyAdvertisement);
   const [editingId, setEditingId] = useState("");
   const [busy, setBusy] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -1918,6 +1919,22 @@ function AdvertisementManager({ close }: { close: () => void }) {
     setEditingId("");
     setDraft(emptyAdvertisement);
     setError("");
+  }
+
+  async function uploadImage(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setUploadingImage(true);
+    setError("");
+    try {
+      const uploaded = await api.uploadAdvertisementImage(file);
+      update("imageUrl", uploaded.url);
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setUploadingImage(false);
+    }
   }
 
   async function submit(event: FormEvent) {
@@ -1985,7 +2002,17 @@ function AdvertisementManager({ close }: { close: () => void }) {
               <label className="text-sm text-slate-300">Internal name<input className="input mt-2" value={draft.name} onChange={(e) => update("name", e.target.value)} placeholder="Ramadan campaign" required minLength={2} /></label>
               <label className="text-sm text-slate-300">Headline<input className="input mt-2" value={draft.headline} onChange={(e) => update("headline", e.target.value)} placeholder="Watch more with TAYO" required minLength={2} /></label>
               <label className="text-sm text-slate-300 sm:col-span-2">Description<textarea className="input mt-2 min-h-24 resize-y" value={draft.description} onChange={(e) => update("description", e.target.value)} placeholder="Short promotional message" maxLength={240} /></label>
-              <label className="text-sm text-slate-300 sm:col-span-2">Banner image URL<input className="input mt-2" type="url" value={draft.imageUrl} onChange={(e) => update("imageUrl", e.target.value)} placeholder="https://example.com/banner.jpg" required /></label>
+              <div className="text-sm text-slate-300 sm:col-span-2">
+                <span>Banner picture</span>
+                <label className={`mt-2 flex min-h-28 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-brand/40 bg-brand/5 px-5 py-6 text-center transition hover:bg-brand/10 ${uploadingImage ? "pointer-events-none opacity-60" : ""}`}>
+                  {uploadingImage ? <RefreshCw className="h-6 w-6 animate-spin text-brand" /> : <Plus className="h-6 w-6 text-brand" />}
+                  <strong className="text-sm text-slate-100">{uploadingImage ? "Uploading picture…" : "Choose picture from this device"}</strong>
+                  <small className="text-xs text-slate-500">JPEG, PNG, WebP or GIF · maximum 10 MB</small>
+                  <input className="hidden" type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={(event) => void uploadImage(event)} disabled={uploadingImage} />
+                </label>
+                <div className="my-3 flex items-center gap-3 text-[10px] font-bold uppercase tracking-widest text-slate-600"><span className="h-px flex-1 bg-line" />or use an image URL<span className="h-px flex-1 bg-line" /></div>
+                <input className="input" type="url" value={draft.imageUrl} onChange={(e) => update("imageUrl", e.target.value)} placeholder="https://example.com/banner.jpg" required />
+              </div>
               <label className="text-sm text-slate-300">Button text<input className="input mt-2" value={draft.buttonText} onChange={(e) => update("buttonText", e.target.value)} placeholder="Learn more" required /></label>
               <label className="text-sm text-slate-300">Button link (optional)<input className="input mt-2" type="url" value={draft.targetUrl} onChange={(e) => update("targetUrl", e.target.value)} placeholder="https://example.com/offer" /></label>
               <label className="text-sm text-slate-300">Starts (optional)<input className="input mt-2" type="datetime-local" value={draft.startsAt} onChange={(e) => update("startsAt", e.target.value)} /></label>
@@ -1994,7 +2021,7 @@ function AdvertisementManager({ close }: { close: () => void }) {
             <label className="mt-4 flex items-center gap-3 rounded-xl border border-line px-4 py-3 text-sm"><input type="checkbox" checked={draft.enabled} onChange={(e) => update("enabled", e.target.checked)} /> Show this advertisement in the player</label>
             {draft.imageUrl && <div className="mt-4 overflow-hidden rounded-xl border border-line bg-ink"><img className="h-36 w-full object-cover" src={draft.imageUrl} alt="Advertisement preview" /></div>}
             {error && <p className="mt-4 rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm text-danger">{error}</p>}
-            <button className="btn-primary mt-5 w-full justify-center" disabled={busy}>{busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : editingId ? <Pencil className="h-4 w-4" /> : <Plus className="h-4 w-4" />}{editingId ? "Save advertisement" : "Create advertisement"}</button>
+            <button className="btn-primary mt-5 w-full justify-center" disabled={busy || uploadingImage}>{busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : editingId ? <Pencil className="h-4 w-4" /> : <Plus className="h-4 w-4" />}{editingId ? "Save advertisement" : "Create advertisement"}</button>
           </form>
           <div>
             <div className="mb-3 flex items-center justify-between"><h3 className="font-semibold">Saved advertisements</h3><span className="text-xs text-slate-500">{items.length} total</span></div>

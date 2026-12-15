@@ -296,4 +296,21 @@ export const api = {
     }),
   deleteAdvertisement: (id: string) =>
     request<Advertisement>(`/advertisements/${id}`, { method: "DELETE" }),
+  async uploadAdvertisementImage(file: File) {
+    const form = new FormData();
+    form.append("file", file);
+    const response = await fetch("/api/v1/advertisements/upload", {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok)
+      throw new Error(
+        Array.isArray(body.message)
+          ? body.message.join(", ")
+          : body.message || `Upload failed (${response.status})`,
+      );
+    return body as { url: string; originalName: string; sizeBytes: string };
+  },
 };

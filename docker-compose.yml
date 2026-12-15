@@ -80,6 +80,7 @@ services:
       [
         "youtube_data:/var/lib/tayo/youtube",
         "vod_import:/var/lib/tayo/import",
+        "advertisement_data:/var/lib/tayo/advertisements",
       ]
     depends_on:
       {
@@ -142,6 +143,7 @@ services:
         "hls_data:/var/lib/tayo/hls:ro",
         "vod_data:/var/lib/tayo/vod:ro",
         "recording_data:/var/lib/tayo/recordings:ro",
+        "advertisement_data:/var/lib/tayo/advertisements:ro",
       ]
     depends_on: { api: { condition: service_healthy } }
     networks: [backend]
@@ -179,6 +181,7 @@ volumes:
     vod_import: {},
     recording_data: {},
     youtube_data: {},
+    advertisement_data: {},
     prometheus_data: {},
     grafana_data: {},
   }
