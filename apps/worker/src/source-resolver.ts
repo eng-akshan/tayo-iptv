@@ -80,7 +80,7 @@ export function parseResolvedYouTubeUrl(output: string) {
   return parsed.toString();
 }
 
-function resolveYouTubeSource(rawUrl: string) {
+export function resolveYouTubeSource(rawUrl: string) {
   return new Promise<string>((resolve, reject) => {
     const child = spawn(
       "yt-dlp",

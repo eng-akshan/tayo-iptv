@@ -76,7 +76,11 @@ services:
   api:
     build: { context: ., dockerfile: deploy/Dockerfile.api }
     env_file: .env
-    volumes: ["youtube_data:/var/lib/tayo/youtube"]
+    volumes:
+      [
+        "youtube_data:/var/lib/tayo/youtube",
+        "vod_import:/var/lib/tayo/import",
+      ]
     depends_on:
       {
         postgres: { condition: service_healthy },

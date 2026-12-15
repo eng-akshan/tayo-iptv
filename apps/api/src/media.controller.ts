@@ -9,8 +9,14 @@ import {
   Patch,
   Post,
   Query,
+  UploadedFile,
+  UseInterceptors,
 } from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
 import { RoleName } from "@prisma/client";
+import { resolve4 } from "dns/promises";
+import { isIP } from "net";
+import { extname } from "path";
 import {
   ArrayMaxSize,
   IsArray,
@@ -33,6 +39,7 @@ import { PlaybackAuthService } from "./subscribers/playback-auth.service";
 class VodDto {
   @IsString() @MinLength(2) title!: string;
   @IsIn(["MOVIE", "SERIES", "SEASON", "EPISODE"]) kind!: string;
+  @IsIn(["UPLOAD", "DIRECT_URL", "YOUTUBE"]) sourceType!: string;
   @IsString() @MinLength(1) path!: string;
   @IsOptional() @IsString() description?: string;
   @IsOptional() @IsString() posterUrl?: string;
@@ -54,6 +61,7 @@ class RecordingDto {
 class UpdateVodDto {
   @IsOptional() @IsString() @MinLength(2) title?: string;
   @IsOptional() @IsIn(["MOVIE", "SERIES", "SEASON", "EPISODE"]) kind?: string;
+  @IsOptional() @IsIn(["UPLOAD", "DIRECT_URL", "YOUTUBE"]) sourceType?: string;
   @IsOptional() @IsString() @MinLength(1) path?: string;
   @IsOptional() @IsString() description?: string | null;
   @IsOptional() @IsString() posterUrl?: string | null;
@@ -71,6 +79,53 @@ const slug = (value: string) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "")
     .slice(0, 80);
+
+function ipv4Number(ip: string) {
+  return ip.split(".").reduce((value, part) => (value << 8) + Number(part), 0) >>> 0;
+}
+function inCidr(ip: string, cidr: string) {
+  const [network, bitsRaw] = cidr.split("/");
+  if (isIP(ip) !== 4 || isIP(network) !== 4) return false;
+  const bits = Number(bitsRaw);
+  const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
+  return (ipv4Number(ip) & mask) === (ipv4Number(network) & mask);
+}
+function youtubeHost(hostname: string) {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  return host === "youtu.be" || host === "youtube.com" || host.endsWith(".youtube.com");
+}
+export async function validateVodLocation(location: string, sourceType: string) {
+  if (location.length > 2048 || /[\r\n\0]/.test(location))
+    throw new BadRequestException("Invalid media location");
+  if (sourceType === "UPLOAD") {
+    if (/^(?:[a-z]+:|[\\/])|(?:^|[\\/])\.\.(?:[\\/]|$)/i.test(location))
+      throw new BadRequestException("Uploaded media must use a safe relative path");
+    return location;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(location);
+  } catch {
+    throw new BadRequestException("Malformed media URL");
+  }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password)
+    throw new BadRequestException("Remote media must use HTTPS without inline credentials");
+  if (sourceType === "YOUTUBE" && !youtubeHost(parsed.hostname))
+    throw new BadRequestException("YouTube media must use a youtube.com or youtu.be URL");
+  const addresses = isIP(parsed.hostname) === 4
+    ? [parsed.hostname]
+    : isIP(parsed.hostname)
+      ? []
+      : await resolve4(parsed.hostname).catch(() => []);
+  if (!addresses.length) throw new BadRequestException("Media hostname could not be resolved");
+  const blocked = [
+    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
+    "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4",
+  ];
+  if (addresses.some((address) => blocked.some((cidr) => inCidr(address, cidr))))
+    throw new BadRequestException("Private, local, and metadata media targets are blocked");
+  return parsed.toString();
+}
 
 @Controller()
 export class MediaController {
@@ -98,9 +153,38 @@ export class MediaController {
     }));
   }
   @Roles(RoleName.OPERATOR)
+  @Post("vod/upload")
+  @UseInterceptors(
+    FileInterceptor("file", {
+      dest: process.env.VOD_IMPORT_ROOT || "/var/lib/tayo/import",
+      limits: {
+        fileSize: Number(process.env.VOD_UPLOAD_MAX_MB || 4096) * 1024 * 1024,
+        files: 1,
+      },
+      fileFilter: (_request, file, callback) => {
+        const allowed = [".mp4", ".mkv", ".mov", ".m4v", ".ts", ".webm"];
+        callback(
+          allowed.includes(extname(file.originalname).toLowerCase())
+            ? null
+            : new BadRequestException("Supported uploads: MP4, MKV, MOV, M4V, TS, WEBM"),
+          allowed.includes(extname(file.originalname).toLowerCase()),
+        );
+      },
+    }),
+  )
+  uploadVod(@UploadedFile() file: any) {
+    if (!file) throw new BadRequestException("A media file is required");
+    return {
+      path: file.filename,
+      originalName: file.originalname,
+      sizeBytes: String(file.size),
+    };
+  }
+  @Roles(RoleName.OPERATOR)
   @Post("vod")
   async createVod(@Body() dto: VodDto) {
     const { packageIds, ...data } = dto;
+    data.path = await validateVodLocation(data.path, data.sourceType);
     const base = slug(dto.title) || "media";
     const item = await this.prisma.vodItem.create({
       data: {
@@ -126,8 +210,13 @@ export class MediaController {
   async updateVod(@Param("id") id: string, @Body() dto: UpdateVodDto) {
     const existing = await this.prisma.vodItem.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException("VOD item not found");
+    const selectedSourceType = dto.sourceType || existing.sourceType;
+    const selectedPath = dto.path || existing.path;
+    await validateVodLocation(selectedPath, selectedSourceType);
     const shouldReprocess = Boolean(
-      dto.reprocess || (dto.path && dto.path !== existing.path),
+      dto.reprocess ||
+        (dto.path && dto.path !== existing.path) ||
+        (dto.sourceType && dto.sourceType !== existing.sourceType),
     );
     if (shouldReprocess && existing.status === "PROCESSING")
       throw new BadRequestException("Wait for processing to finish before retrying");

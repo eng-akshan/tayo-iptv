@@ -461,6 +461,7 @@ model VodItem {
   title           String
   slug            String?      @unique
   kind            String
+  sourceType      String       @default("UPLOAD")
   description     String?
   path            String
   manifestPath    String?

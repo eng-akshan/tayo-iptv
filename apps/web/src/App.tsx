@@ -1896,7 +1896,7 @@ function MediaPanel({
         <div className="min-w-0">
           <strong className="block truncate text-sm">{item.title || item.channel?.name || "Untitled"}</strong>
           <span className="block truncate text-xs text-slate-500">
-            {kind === "vod" ? item.kind : item.channel?.name} · {item.status}
+            {kind === "vod" ? `${item.kind} · ${String(item.sourceType || "UPLOAD").replace("_", " ")}` : item.channel?.name} · {item.status}
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -2016,6 +2016,10 @@ function EditMediaModal({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [sourceType, setSourceType] = useState<"UPLOAD" | "DIRECT_URL" | "YOUTUBE">(
+    item.sourceType || "UPLOAD",
+  );
+  const [mediaFile, setMediaFile] = useState<File | null>(null);
   const selectedPackageIds = new Set(
     (item.packageLinks || []).map((link: any) => link.packageId || link.package?.id),
   );
@@ -2031,10 +2035,20 @@ function EditMediaModal({
     const data = new FormData(event.currentTarget);
     try {
       if (kind === "vod") {
+        let path = sourceType === "UPLOAD"
+          ? item.path
+          : String(data.get("source") || "").trim();
+        if (sourceType === "UPLOAD" && mediaFile) {
+          const uploaded = await api.uploadVodFile(mediaFile);
+          path = uploaded.path;
+        }
+        if (sourceType === "UPLOAD" && item.sourceType !== "UPLOAD" && !mediaFile)
+          throw new Error("Choose a movie file when switching to Upload file");
         await api.updateVod(item.id, {
           title: data.get("title"),
           kind: data.get("kind"),
-          path: data.get("path"),
+          sourceType,
+          path,
           description: String(data.get("description") || "").trim() || null,
           posterUrl: String(data.get("posterUrl") || "").trim() || null,
           packageIds: data.getAll("packageIds"),
@@ -2077,9 +2091,29 @@ function EditMediaModal({
               <option value="SEASON">Season</option>
               <option value="EPISODE">Episode</option>
             </select>
-            <label className="label mt-4">Import path</label>
-            <input name="path" className="input font-mono text-sm" defaultValue={item.path} required />
-            <p className="mt-2 text-xs text-slate-500">Changing the import path automatically processes the media again.</p>
+            <label className="label mt-4">Movie source</label>
+            <div className="grid grid-cols-3 gap-2 rounded-xl border border-line p-1.5">
+              {([
+                ["UPLOAD", "Upload file"],
+                ["DIRECT_URL", "Direct URL"],
+                ["YOUTUBE", "YouTube"],
+              ] as const).map(([value, label]) => (
+                <button key={value} type="button" onClick={() => setSourceType(value)} className={`rounded-lg px-2 py-2.5 text-xs font-semibold ${sourceType === value ? "bg-brand/15 text-brand" : "text-slate-500 hover:bg-white/5"}`}>{label}</button>
+              ))}
+            </div>
+            {sourceType === "UPLOAD" ? (
+              <>
+                <label className="label mt-4">Replace movie file (optional)</label>
+                <input type="file" accept=".mp4,.mkv,.mov,.m4v,.ts,.webm,video/*" className="input file:mr-3 file:rounded-md file:border-0 file:bg-brand/10 file:px-3 file:py-1 file:text-brand" onChange={(event) => setMediaFile(event.target.files?.[0] || null)} />
+                <p className="mt-2 text-xs text-slate-500">Current stored file: <span className="font-mono">{item.sourceType === "UPLOAD" ? item.path : "none"}</span></p>
+              </>
+            ) : (
+              <>
+                <label className="label mt-4">{sourceType === "YOUTUBE" ? "Authorized YouTube URL" : "Direct HTTPS video URL"}</label>
+                <input name="source" type="url" className="input font-mono text-sm" defaultValue={item.sourceType === sourceType ? item.path : ""} placeholder={sourceType === "YOUTUBE" ? "https://www.youtube.com/watch?v=..." : "https://cdn.example.com/movie.mp4"} required />
+              </>
+            )}
+            <p className="mt-2 text-xs text-slate-500">Changing the source automatically processes the media again.</p>
             <label className="label mt-4">Description</label>
             <textarea name="description" className="input min-h-24 resize-y" defaultValue={item.description || ""} />
             <label className="label mt-4">Poster URL</label>
@@ -2284,23 +2318,32 @@ function MediaModal({
   done: () => void;
 }) {
   const [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [sourceType, setSourceType] = useState<"UPLOAD" | "DIRECT_URL" | "YOUTUBE">("UPLOAD"),
+    [mediaFile, setMediaFile] = useState<File | null>(null);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError("");
     const data = new FormData(event.currentTarget);
     try {
-      if (kind === "vod")
+      if (kind === "vod") {
+        let path = String(data.get("source") || "").trim();
+        if (sourceType === "UPLOAD") {
+          if (!mediaFile) throw new Error("Choose a movie file to upload");
+          const uploaded = await api.uploadVodFile(mediaFile);
+          path = uploaded.path;
+        }
         await api.createVod({
           title: data.get("title"),
           kind: data.get("kind"),
-          path: data.get("path"),
+          sourceType,
+          path,
           description: data.get("description") || undefined,
           posterUrl: data.get("posterUrl") || undefined,
           packageIds: data.getAll("packageIds"),
         });
-      else
+      } else
         await api.scheduleRecording({
           channelId: data.get("channelId"),
           title: data.get("title"),
@@ -2340,16 +2383,29 @@ function MediaModal({
               <option>SERIES</option>
               <option>SEASON</option>
             </select>
-            <label className="label mt-4">Import path</label>
-            <input
-              name="path"
-              className="input"
-              placeholder="authorized/movie.mp4"
-              required
-            />
-            <p className="mt-1 text-xs text-slate-500">
-              Path must be inside the worker VOD import volume.
-            </p>
+            <label className="label mt-4">Movie source</label>
+            <div className="grid grid-cols-3 gap-2 rounded-xl border border-line p-1.5">
+              {([
+                ["UPLOAD", "Upload file"],
+                ["DIRECT_URL", "Direct URL"],
+                ["YOUTUBE", "YouTube"],
+              ] as const).map(([value, label]) => (
+                <button key={value} type="button" onClick={() => setSourceType(value)} className={`rounded-lg px-2 py-2.5 text-xs font-semibold ${sourceType === value ? "bg-brand/15 text-brand" : "text-slate-500 hover:bg-white/5"}`}>{label}</button>
+              ))}
+            </div>
+            {sourceType === "UPLOAD" ? (
+              <>
+                <label className="label mt-4">Movie file</label>
+                <input type="file" accept=".mp4,.mkv,.mov,.m4v,.ts,.webm,video/*" className="input file:mr-3 file:rounded-md file:border-0 file:bg-brand/10 file:px-3 file:py-1 file:text-brand" onChange={(event) => setMediaFile(event.target.files?.[0] || null)} required />
+                <p className="mt-2 text-xs text-slate-500">MP4 with H.264 video and AAC audio is recommended. Maximum upload: 4 GB.</p>
+              </>
+            ) : (
+              <>
+                <label className="label mt-4">{sourceType === "YOUTUBE" ? "Authorized YouTube URL" : "Direct HTTPS video URL"}</label>
+                <input name="source" type="url" className="input font-mono text-sm" placeholder={sourceType === "YOUTUBE" ? "https://www.youtube.com/watch?v=..." : "https://cdn.example.com/movie.mp4"} required />
+                <p className="mt-2 text-xs text-slate-500">{sourceType === "YOUTUBE" ? "Uses the YouTube cookies configured in Settings. Only use content you may redistribute." : "The URL must be public HTTPS and point directly to MP4, MKV, TS, or HLS media."}</p>
+              </>
+            )}
             <label className="label mt-4">Description</label>
             <input name="description" className="input" />
             <label className="label mt-4">Poster URL</label>

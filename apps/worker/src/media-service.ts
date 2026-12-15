@@ -3,7 +3,8 @@ import { spawn } from "child_process";
 import { mkdir, realpath, stat, rm } from "fs/promises";
 import { join, resolve } from "path";
 import pino from "pino";
-import { pathInside } from "./media-policy";
+import { pathInside, validateRemoteMediaUrl } from "./media-policy";
+import { resolveYouTubeSource } from "./source-resolver";
 
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 function run(command: string, args: string[], timeoutMs: number) {
@@ -65,14 +66,26 @@ export class MediaService {
       data: { type: "PROCESS_VOD", entityId: item.id, status: "RUNNING" },
     });
     try {
-      const requested = resolve(this.importRoot, item.path);
-      if (!pathInside(this.importRoot, requested))
-        throw new Error("VOD source path is outside VOD_IMPORT_ROOT");
-      const input = await realpath(requested);
-      if (!pathInside(this.importRoot, input))
-        throw new Error("VOD source symlink escapes VOD_IMPORT_ROOT");
-      const file = await stat(input);
-      if (!file.isFile()) throw new Error("VOD source is not a regular file");
+      let input: string;
+      let inputSize = 0;
+      if (item.sourceType === "UPLOAD") {
+        const requested = resolve(this.importRoot, item.path);
+        if (!pathInside(this.importRoot, requested))
+          throw new Error("VOD source path is outside VOD_IMPORT_ROOT");
+        input = await realpath(requested);
+        if (!pathInside(this.importRoot, input))
+          throw new Error("VOD source symlink escapes VOD_IMPORT_ROOT");
+        const file = await stat(input);
+        if (!file.isFile()) throw new Error("VOD source is not a regular file");
+        inputSize = file.size;
+      } else if (item.sourceType === "YOUTUBE") {
+        await validateRemoteMediaUrl(item.path, true);
+        input = await resolveYouTubeSource(item.path);
+      } else if (item.sourceType === "DIRECT_URL") {
+        input = await validateRemoteMediaUrl(item.path);
+      } else {
+        throw new Error("Unsupported VOD source type");
+      }
       const probe = await run(
         "ffprobe",
         [
@@ -129,7 +142,7 @@ export class MediaService {
             status: "READY",
             manifestPath: manifest,
             durationSeconds: Math.round(Number(metadata.format?.duration || 0)),
-            sizeBytes: BigInt(metadata.format?.size || file.size),
+            sizeBytes: BigInt(metadata.format?.size || inputSize),
             publishedAt: new Date(),
           },
         }),

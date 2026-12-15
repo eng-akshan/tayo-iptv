@@ -34,7 +34,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
   && groupadd -r tayo && useradd -r -g tayo tayo \
   && mkdir -p /var/lib/tayo/hls /var/lib/tayo/backups /var/lib/tayo/vod /var/lib/tayo/import /var/lib/tayo/recordings /var/lib/tayo/youtube \
   && chown -R tayo:tayo /var/lib/tayo \
-  && chmod 1777 /var/lib/tayo/youtube
+  && chmod 1777 /var/lib/tayo/youtube /var/lib/tayo/import
 COPY --from=prod-deps /app/node_modules node_modules
 COPY --from=build /app/package.json package.json
 COPY --from=build /app/packages/common packages/common
