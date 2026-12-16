@@ -63,7 +63,16 @@ function Login({ ready }: { ready: (token: string) => void }) {
     try {
       let data;
       if (mode === "code") { const activated = await post("/device/activate", { code: activationCode }); localStorage.setItem("tayo.device", activated.deviceToken); data = await post("/customer-auth/device", { deviceToken: activated.deviceToken }); }
-      else data = await post("/customer-auth/login", { username, password });
+      else {
+        const android = navigator.userAgent.includes("TayoAndroid");
+        data = await post("/customer-auth/login", {
+          username,
+          password,
+          deviceName: android ? "TAYO Android App" : "TAYO Web Player",
+          deviceType: android ? "ANDROID" : "WEB",
+        });
+        if (data.deviceToken) localStorage.setItem("tayo.device", data.deviceToken);
+      }
       sessionStorage.setItem("tayo.playback", data.playbackToken); ready(data.playbackToken);
     } catch (cause) { setError((cause as Error).message); } finally { setBusy(false); }
   }
@@ -71,7 +80,7 @@ function Login({ ready }: { ready: (token: string) => void }) {
     <section className="login-showcase"><Brand /><div className="showcase-copy"><span><Sparkles />ENTERTAINMENT, SIMPLIFIED</span><h1>Your television.<br />Every screen.</h1><p>Live channels, movies and catch-up in one fast, beautiful player.</p><div className="showcase-stats"><div><Tv /><strong>Live TV</strong><small>Instant access</small></div><div><Film /><strong>On demand</strong><small>Your package</small></div><div><CheckCircle2 /><strong>Secure</strong><small>Device activation</small></div></div></div><small className="login-foot">TAYO IPTV · Stream responsibly</small></section>
     <section className="login-panel"><form onSubmit={submit}><div className="mobile-brand"><Brand /></div><span className="eyebrow">WELCOME TO TAYO</span><h2>{mode === "code" ? "Activate this device" : "Sign in to watch"}</h2><p>{mode === "code" ? "Enter the 8-digit code created by your provider." : "Use the account details from your provider."}</p>
       <div className="login-tabs"><button type="button" className={mode === "code" ? "active" : ""} onClick={() => setMode("code")}><KeyRound />Activation code</button><button type="button" className={mode === "account" ? "active" : ""} onClick={() => setMode("account")}><UserRound />Account</button></div>
-      {mode === "account" ? <><label>Username</label><input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" autoFocus required /><label>Password</label><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></> : <><label>8-digit activation code</label><input className="activation-input" value={activationCode} onChange={(event) => setActivationCode(event.target.value.replace(/\D/g, "").slice(0, 8))} inputMode="numeric" autoComplete="one-time-code" pattern="\d{8}" placeholder="00000000" autoFocus required /><small className="field-help">The code expires after 15 minutes.</small></>}
+      {mode === "account" ? <><label>Username</label><input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" autoFocus required /><label>Password</label><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /><small className="field-help">This device will stay signed in until you sign out or your provider revokes it.</small></> : <><label>8-digit activation code</label><input className="activation-input" value={activationCode} onChange={(event) => setActivationCode(event.target.value.replace(/\D/g, "").slice(0, 8))} inputMode="numeric" autoComplete="one-time-code" pattern="\d{8}" placeholder="00000000" autoFocus required /><small className="field-help">The code expires after 15 minutes.</small></>}
       {error && <div className="error"><AlertTriangle />{error}</div>}<button className="primary-action" type="submit" disabled={busy}>{busy ? "Connecting…" : mode === "code" ? "Activate & watch" : "Sign in"}<Play /></button>
     </form></section>
   </main>;
@@ -89,7 +98,39 @@ function App() {
   const [advertisementIndex, setAdvertisementIndex] = useState(0);
   useEffect(() => { const timer = window.setInterval(() => setClock(new Date()), 30000); return () => window.clearInterval(timer); }, []);
   useEffect(() => { if (token) return; const deviceToken = localStorage.getItem("tayo.device"); if (!deviceToken) return; post("/customer-auth/device", { deviceToken }).then((data) => { sessionStorage.setItem("tayo.playback", data.playbackToken); setToken(data.playbackToken); }).catch(() => localStorage.removeItem("tayo.device")); }, [token]);
-  useEffect(() => { if (!token) return; setError(""); fetch(`/api/v1/player/catalog?token=${encodeURIComponent(token)}`).then(async (response) => { const data = await response.json().catch(() => ({})); if (!response.ok) throw new Error(data.message || "Unable to load subscription"); return data; }).then(setCatalog).catch((cause) => setError(cause.message)); }, [token]);
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    async function loadCatalog() {
+      setError("");
+      try {
+        const response = await fetch(`/api/v1/player/catalog?token=${encodeURIComponent(token)}`);
+        const data = await response.json().catch(() => ({}));
+        if (response.status === 401) {
+          const deviceToken = localStorage.getItem("tayo.device");
+          if (deviceToken) {
+            try {
+              const renewed = await post("/customer-auth/device", { deviceToken });
+              sessionStorage.setItem("tayo.playback", renewed.playbackToken);
+              if (!cancelled) setToken(renewed.playbackToken);
+              return;
+            } catch {
+              localStorage.removeItem("tayo.device");
+            }
+          }
+          sessionStorage.removeItem("tayo.playback");
+          if (!cancelled) { setCatalog(null); setToken(""); }
+          return;
+        }
+        if (!response.ok) throw new Error(data.message || "Unable to load subscription");
+        if (!cancelled) setCatalog(data);
+      } catch (cause) {
+        if (!cancelled) setError((cause as Error).message);
+      }
+    }
+    void loadCatalog();
+    return () => { cancelled = true; };
+  }, [token]);
   useEffect(() => { const count = catalog?.advertisements?.length || 0; if (count < 2) return; const timer = window.setInterval(() => setAdvertisementIndex((current) => (current + 1) % count), 8000); return () => window.clearInterval(timer); }, [catalog?.advertisements?.length]);
   const allItems = useMemo(() => [...(catalog?.channels || []), ...(catalog?.vod || []), ...(catalog?.recordings || [])], [catalog]);
   const sourceItems = tab === "live" ? catalog?.channels || [] : tab === "vod" ? catalog?.vod || [] : tab === "catchup" ? catalog?.recordings || [] : tab === "favorites" ? allItems.filter((item) => favorites.includes(item.id)) : catalog?.channels || [];
@@ -100,7 +141,19 @@ function App() {
   const advertisement = advertisements.length ? advertisements[advertisementIndex % advertisements.length] : undefined;
   function toggleFavorite(id: string) { setFavorites((current) => { const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id]; localStorage.setItem("tayo.favorites", JSON.stringify(next)); return next; }); }
   function selectTab(next: Tab) { setTab(next); setCategory("All"); setQuery(""); }
-  function logout() { sessionStorage.removeItem("tayo.playback"); localStorage.removeItem("tayo.device"); location.reload(); }
+  function logout() {
+    const deviceToken = localStorage.getItem("tayo.device");
+    if (deviceToken)
+      void fetch("/api/v1/customer-auth/device/logout", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ deviceToken }),
+        keepalive: true,
+      });
+    sessionStorage.removeItem("tayo.playback");
+    localStorage.removeItem("tayo.device");
+    location.reload();
+  }
   if (!token) return <Login ready={setToken} />;
   const title = tab === "live" ? "Live television" : tab === "vod" ? "Movies & series" : tab === "catchup" ? "Catch-up television" : tab === "favorites" ? "My favorites" : "Popular now";
   return <div className="app-shell"><aside><Brand /><nav aria-label="Main navigation"><button className={tab === "home" ? "active" : ""} onClick={() => selectTab("home")}><Home />Home</button><button className={tab === "live" ? "active" : ""} onClick={() => selectTab("live")}><Tv />Live TV</button><button className={tab === "vod" ? "active" : ""} onClick={() => selectTab("vod")}><Film />Movies & Series</button><button className={tab === "catchup" ? "active" : ""} onClick={() => selectTab("catchup")}><Clock3 />Catch-up</button><button className={tab === "favorites" ? "active" : ""} onClick={() => selectTab("favorites")}><Heart />Favorites <b>{favorites.length}</b></button></nav><div className="aside-account"><span><UserRound /></span><div><strong>My subscription</strong><small>Connected securely</small></div></div><button className="signout" onClick={logout}><LogOut />Sign out</button></aside>

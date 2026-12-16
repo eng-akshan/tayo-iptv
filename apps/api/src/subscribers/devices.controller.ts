@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Post } from "@nestjs/common";
 import { RoleName } from "@prisma/client";
-import { IsIn, IsString, Matches, MinLength } from "class-validator";
+import { IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from "class-validator";
 import { Public, Roles } from "../auth/auth.decorators";
 import { PlaybackAuthService } from "./playback-auth.service";
 import { Throttle } from "@nestjs/throttler";
@@ -21,6 +21,10 @@ class DeviceTokenDto {
 class CustomerLoginDto {
   @IsString() username!: string;
   @IsString() @MinLength(8) password!: string;
+  @IsOptional() @IsString() @MinLength(2) @MaxLength(80) deviceName?: string;
+  @IsOptional()
+  @IsIn(["ANDROID_TV", "ANDROID", "IOS", "SMART_TV", "WEB", "STB"])
+  deviceType?: string;
 }
 @Controller()
 export class DevicesController {
@@ -53,9 +57,20 @@ export class DevicesController {
     return this.auth.deviceLogin(dto.deviceToken);
   }
   @Public()
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @Post("customer-auth/device/logout")
+  deviceLogout(@Body() dto: DeviceTokenDto) {
+    return this.auth.forgetDevice(dto.deviceToken);
+  }
+  @Public()
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @Post("customer-auth/login")
   customerLogin(@Body() dto: CustomerLoginDto) {
-    return this.auth.customerLogin(dto.username, dto.password);
+    return this.auth.customerLogin(
+      dto.username,
+      dto.password,
+      dto.deviceName || "TAYO Player",
+      dto.deviceType || "WEB",
+    );
   }
 }

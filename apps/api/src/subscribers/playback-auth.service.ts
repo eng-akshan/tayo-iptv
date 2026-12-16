@@ -120,7 +120,12 @@ export class PlaybackAuthService {
     if (!customer?.enabled) throw new NotFoundException("Customer not found");
     return this.issue(customer.id, undefined, "Operator generated access");
   }
-  async customerLogin(username: string, password: string) {
+  async customerLogin(
+    username: string,
+    password: string,
+    deviceName = "TAYO Player",
+    deviceType = "WEB",
+  ) {
     const customer = await this.prisma.customer.findUnique({
       where: { username: username.toLowerCase() },
     });
@@ -134,7 +139,63 @@ export class PlaybackAuthService {
       where: { id: customer.id },
       data: { lastLoginAt: new Date() },
     });
-    return this.issue(customer.id, undefined, "Customer login");
+    const active = await this.prisma.customer.findUnique({
+      where: { id: customer.id },
+      include: {
+        subscriptions: {
+          where: {
+            status: "ACTIVE",
+            suspendedAt: null,
+            startsAt: { lte: new Date() },
+            expiresAt: { gt: new Date() },
+          },
+          include: { package: true },
+        },
+        devices: {
+          where: {
+            revokedAt: null,
+            OR: [
+              { activatedAt: { not: null } },
+              { activationExpiresAt: { gt: new Date() } },
+            ],
+          },
+        },
+      },
+    });
+    const deviceLimit = Math.max(
+      0,
+      ...(active?.subscriptions || []).map(
+        (item) => item.deviceLimitOverride || item.package.deviceLimit,
+      ),
+    );
+    if (!active?.subscriptions.length)
+      throw new ForbiddenException("No active subscription");
+    if ((active?.devices.length || 0) >= deviceLimit)
+      throw new ForbiddenException(
+        `Device limit reached (${deviceLimit}). Ask your provider to revoke an old device.`,
+      );
+    const raw = randomBytes(40).toString("base64url");
+    const device = await this.prisma.device.create({
+      data: {
+        customerId: customer.id,
+        name: deviceName,
+        type: deviceType,
+        tokenHash: this.hash(raw),
+        activatedAt: new Date(),
+        lastSeenAt: new Date(),
+      },
+    });
+    try {
+      const access = await this.issue(
+        customer.id,
+        device.id,
+        `${device.type}: ${device.name}`,
+      );
+      return { ...access, deviceToken: raw };
+    } catch (error) {
+      await this.prisma.device.delete({ where: { id: device.id } }).catch(() => undefined);
+      throw error;
+    }
   }
   async createActivation(customerId: string, name: string, type: string) {
     const customer = await this.prisma.customer.findUnique({
@@ -225,6 +286,16 @@ export class PlaybackAuthService {
       device.id,
       `${device.type}: ${device.name}`,
     );
+  }
+  async forgetDevice(raw: string) {
+    const tokenHash = this.hash(raw);
+    const device = await this.prisma.device.findUnique({ where: { tokenHash } });
+    if (!device) return { ok: true };
+    await this.prisma.device.update({
+      where: { id: device.id },
+      data: { tokenHash: null, revokedAt: new Date() },
+    });
+    return { ok: true };
   }
   devices(customerId: string) {
     return this.prisma.device.findMany({
